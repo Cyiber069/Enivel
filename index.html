@@ -257,7 +257,7 @@ window.wlShow=function(role){if(wlEl()||me())return;W.role=SC[role]?role:'parent
   document.body.appendChild(el);let x0=null;const st=el.querySelector('.wl-stage');
   st.addEventListener('touchstart',e=>{x0=e.touches[0].clientX},{passive:true});st.addEventListener('touchend',e=>{if(x0==null)return;const d=e.changedTouches[0].clientX-x0;x0=null;if(Math.abs(d)>40){wlStep(d<0?1:-1);wlTimer()}},{passive:true});
   el.onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.r){W.role=b.dataset.r;W.i=0;wlDraw();return wlTimer()}if(b.dataset.i){W.i=+b.dataset.i;wlDraw();return wlTimer()}
-    const g=b.dataset.go;wlClose();if(g==='signup'||g==='login'){S.authMode=g;S.signupRole=W.role;l2OpenAuth()}else if(g==='kid')go('kid-setup')};
+    const g=b.dataset.go;wlClose();if(g==='signup'||g==='login'){S.authMode=g;S.signupRole=W.role;l2OpenAuth()}else if(g==='kid')go('kid-setup');else if(g==='look'&&typeof pvStart==='function')pvStart(W.role)};
   wlDraw();wlTimer();new ResizeObserver(wlFit).observe(st);document.fonts.ready.then(wlFit)};
 /* the slides are on the first screen now, so sign up opens straight away */
 showIntro=function(){};
@@ -1283,7 +1283,7 @@ PX.had=!!(typeof me==='function'&&me());pxLoad();
 {const f=render;render=function(){const r=f.apply(this,arguments);try{const u=me();
     if(!u&&S.route==='landing'&&S.authPage&&S.authMode==='signup')pxTrack('ViewContent',{content_name:'signup '+(S.signupRole==='driver'?'driver':'parent')},'vc-'+(S.signupRole||'parent'));
     /* an account that did not exist when the page opened, made in the last few minutes: that is a sign up, not a login */
-    if(u&&!PX.had&&(u.role==='parent'||u.role==='driver')&&Date.now()-(u.createdAt||0)<3e5)pxTrack('CompleteRegistration',{content_name:u.role,status:true},'reg')}catch(e){}return r}}
+    if(u&&!S.preview&&!PX.had&&(u.role==='parent'||u.role==='driver')&&Date.now()-(u.createdAt||0)<3e5)pxTrack('CompleteRegistration',{content_name:u.role,status:true},'reg')}catch(e){}return r}}
 /* the privacy policy says so, with a switch */
 if(typeof legalDoc==='function'){const d=legalDoc('privacy');if(d&&!d._px){const b=d.body;d.body=function(){const t=String(b.apply(this,arguments)),sec='<h3>Advert measurement (Meta pixel)</h3><p>When you open Enivel without being logged in, the site loads a small tool from Meta (Facebook and Instagram) called a pixel. It tells Meta that the page was opened, that the sign up form was shown and that an account was created, so that we can see which adverts work. Meta receives your IP address and browser details and may use its own cookies, and it may process this outside South Africa. We do not send Meta your name, email, phone number, ID number, location or anything about your child. The pixel is not loaded when you are already logged in, on children\u2019s login screens, or when your browser sends a Do Not Track or Global Privacy Control signal. <button type="button" class="st2-ref" onclick="pxOff()">Switch advert measurement off on this device</button></p>';
   const i=t.lastIndexOf('</article>');return i>0?t.slice(0,i)+sec+t.slice(i):t+sec};d._px=1}}
@@ -1297,8 +1297,42 @@ if(typeof legalDoc==='function'){const d=legalDoc('privacy');if(d&&!d._px){const
    Create account wait for the connection or say plainly that it is missing. ===== */
 const ON={live:/(^|\.)enivel\.co\.za$|\.github\.io$/.test(location.hostname),bar:null};
 function onWait(){return new Promise(r=>{const t0=Date.now(),i=setInterval(()=>{if(S.ready||Date.now()-t0>16e3){clearInterval(i);r()}},120)})}
-for(const k of ['login','register']){const f=window[k];if(typeof f==='function')window[k]=async function(){if(ON.live){if(!S.ready){toast('Connecting to Enivel\u2026');await onWait()}if(!S.cloud)return toast('Can\u2019t reach Enivel right now. Check your connection and try again.')}return f.apply(this,arguments)}}
+for(const k of ['login','register']){const f=window[k];if(typeof f==='function')window[k]=async function(){if(S.preview)return pvExit(k==='login'?'?login=1':'?signup='+S.preview);if(ON.live){if(!S.ready){toast('Connecting to Enivel\u2026');await onWait()}if(!S.cloud)return toast('Can\u2019t reach Enivel right now. Check your connection and try again.')}return f.apply(this,arguments)}}
 function onBar(show){try{if(show&&!ON.bar){ON.bar=document.createElement('div');ON.bar.className='on-bar';ON.bar.innerHTML='<span>No connection to Enivel</span><button type="button" onclick="location.reload()">Try again</button>';document.body.appendChild(ON.bar)}else if(!show&&ON.bar){ON.bar.remove();ON.bar=null}}catch(e){}}
 /* while the server cannot be reached: say so, keep checking, and carry on by itself when it is back */
-setInterval(async()=>{try{if(!ON.live||!S.ready)return;if(!S.cloud)return onBar(true);if(!S.offline)return;onBar(true);if(await cloudPing(5e3)){S.offline=false;onBar(false);if(S.session&&typeof cloudPull==='function')cloudPull(true);render()}}catch(e){}},6e3);
+setInterval(async()=>{try{if(!ON.live||!S.ready||S.preview)return;if(!S.cloud)return onBar(true);if(!S.offline)return;onBar(true);if(await cloudPing(5e3)){S.offline=false;onBar(false);if(S.session&&typeof cloudPull==='function')cloudPull(true);render()}}catch(e){}},6e3);
+</script><style>
+.pv-bar{position:fixed;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 76px);z-index:60;display:flex;gap:10px;align-items:center;padding:10px 10px 10px 14px;border-radius:16px;background:#111127;color:#fff;box-shadow:0 12px 30px rgba(17,12,70,.35);font-size:.84rem;line-height:1.25}
+.pv-bar span{flex:1}.pv-bar b{display:block;font-size:.9rem}
+.pv-bar button{flex:none;border:0;border-radius:12px;padding:10px 14px;font:inherit;font-weight:800;background:#fff;color:#111127;cursor:pointer;min-height:40px}
+body.pv-on #app main{padding-bottom:150px}
+@media(min-width:800px){.pv-bar{left:auto;right:24px;bottom:24px;max-width:420px}}
+</style>
+<script>
+/* ===== 29 Dec, owner: "the look around does not give them access to the site, it just takes them to that page I don't like".
+   "Look around first" now opens the real screens as an example parent or driver, with made-up people, so a visitor can tap
+   through the app before signing up. It lives in this page's memory only: nothing is sent to Enivel, nothing is kept on
+   the phone, and Create account or Log out reloads the real site.
+   Phone, WhatsApp and email links are blocked in here, because an example number could be a real stranger's. ===== */
+function pvExit(q){try{sessionStorage.removeItem('enivel_admview')}catch(e){}location.href=location.pathname+(q||'')}
+async function pvStart(role){if(S.preview)return;role=role==='driver'?'driver':'parent';
+  try{S.preview=role;S.cloud=false;S.mode='local';S.admin=false;S.adminApp=false;for(const c in S.data)S.data[c]={};
+    /* the loader announces its own offline logins in a toast: not for visitors */
+    const say=toast;toast=function(){};S.silent=true;try{await loadDemoInner()}finally{toast=say;S.silent=false}
+    if(S.data.users.d1)S.data.users.d1.startRuleAt=Date.now();
+    S.session={userId:role==='driver'?'d1':'p1'};if(!me())throw new Error('no example account');
+    document.body.classList.add('pv-on');const b=document.createElement('div');b.className='pv-bar';
+    b.innerHTML=`<span><b>Example account</b>These people are made up. Look around freely.</span><button type="button" onclick="pvExit('?signup=${role}')">Create account</button>`;document.body.appendChild(b);
+    go(role==='driver'?'d-home':'p-home')}
+  catch(e){console.warn('preview',e);pvExit('')}}
+{const set=ls.set;ls.set=function(k){if(S.preview&&/^enivel_(db|session|admin|last|pk|known|demo|2fa)/.test(k))return;return set.apply(this,arguments)}}
+{const f=cloudPull;cloudPull=async function(){if(S.preview)return;return f.apply(this,arguments)}}
+for(const k of ['twoFaPrompt','facePrompt']){const f=window[k];if(typeof f==='function')window[k]=function(){if(S.preview)return;return f.apply(this,arguments)}}
+{const f=logout;logout=async function(){if(S.preview)return pvExit('');return f.apply(this,arguments)}}
+document.addEventListener('click',e=>{if(!S.preview)return;const a=e.target.closest&&e.target.closest('a[href^="tel:"],a[href^="sms:"],a[href^="mailto:"],a[href*="wa.me/"],a[href*="whatsapp"]');if(a){e.preventDefault();e.stopPropagation();toast('This is an example. Create an account to contact real drivers.')}},true);
+
+/* ===== same day: "the map only changes to an actual map after you've added your details, customers might not know that".
+   The parent home showed a drawing until both home and school were set. It is a real map from the start now. The map code already
+   centres on the one known place, or on Johannesburg when nothing is known. ===== */
+{const f=sceneSVG;sceneSVG=function(){const t=f.apply(this,arguments);try{const j=journey();if(j.pickupGeo&&j.dropoffGeo)return t;const r=t.replace(/<div class="scene">[\s\S]*?<\/svg>\s*<\/div>/,'<div data-mount="rmap" data-mode="home"></div>');return r}catch(e){return t}}}
 </script> </body></html> 
