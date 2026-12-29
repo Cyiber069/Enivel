@@ -1139,7 +1139,7 @@ termsGate=lg4Gate;lg10Gate=lg4Gate;lg2Gate=lg4Gate;
 .a2-p .grow{flex:1;min-width:0}.a2-p b{display:block;font-size:.92rem}.a2-p.dim{opacity:.62}
 .a2-p .btn{flex-shrink:0;white-space:nowrap}.a2-p i.lv-dot{margin-top:6px;flex-shrink:0}
 .a2-sec{margin:16px 0 4px}.a2-today{display:block;width:100%;text-align:left;margin:0 0 12px;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font:inherit;cursor:pointer}
-.a2-today b{font-size:.95rem}.a2-today span{display:block;margin-top:2px}
+.a2-warn{color:#b91c1c;font-weight:700}.a2-today b{font-size:.95rem}.a2-today span{display:block;margin-top:2px}
 .a2-acc{margin-bottom:10px;padding:14px}.a2-acc .row{gap:8px}.a2-acc h4{font-size:1rem;margin:0}.a2-acc .a2-act{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.a2-acc .a2-act .btn{flex:1;min-width:92px;justify-content:center;text-align:center}
 </style>
 <script>
@@ -1194,16 +1194,21 @@ function a2Body(){const d=LV.data,r=d.byRole||{},P=d.people||[],on=P.filter(p=>p
    ${gone.length?sec('Left in the last 30 minutes')+gone.map(a2Row).join(''):''}
    ${mine.length?sec('Your devices, not counted')+mine.map(a2Row).join(''):''}
    ${sec('Today')}<div class="lv-rows"><span>Devices that opened Enivel</span><b>${d.today||0}</b><span>Signed-in people</span><b>${d.todaySignedIn||0}</b><span>New accounts</span><b>${d.joinedToday||0}</b></div>${jb?`<p class="tiny muted" style="margin-top:4px">New accounts: ${jb}.</p>`:''}
+   ${a2Su(d)}
    ${sec('Where today\u2019s visitors came from')}${a2Bars(d.todaySources)}
    ${sec('Phones and computers today')}${a2Bars(d.todayOs)}
    ${sec('Opened in')}${a2Bars(d.todayApps)}
    <p class="tiny muted" style="margin-top:12px">Updates every 15 seconds. Visitors are a random device code, never a name or an IP address. A device you have logged in on as admin is remembered as yours. If one of yours still shows as a visitor, tap \u201cThis is me\u201d.</p>`}
 {const f=lvBody;lvBody=function(){return A2.old||LV.err||!LV.data||!LV.data.people?f.apply(this,arguments):a2Body()}}
 async function a2Mark(sid,mine){try{const{error}=await sb.rpc('presence_mark',{p_sid:sid,p_mine:!!mine});if(error)throw error;toast(mine?'Marked as yours. It is no longer counted':'Counted as a visitor again');lvFetch()}catch(e){toast('Could not save that. Try again')}}
+/* ---- sign up form health (29 Dec night): how far visitors get, and a warning when nobody gets through ---- */
+function a2SuWarn(d){const f=d&&d.funnel;if(!f)return '';return f.opened>=6&&!f.typed?f.opened+' people opened the sign up form today and nobody typed. Test the form now.':f.pressed>=3&&!f.made?f.pressed+' people pressed Create account today and none got an account. Test the form now.':''}
+function a2Su(d){const f=d.funnel;if(!f)return '';const w=a2SuWarn(d),er=(d.funnelErrs||[]).map(h).join(' \u00b7 ');
+  return `<div class="eyebrow a2-sec">Sign up form today</div>${w?`<p class="small a2-warn">${w}</p>`:''}<div class="lv-rows"><span>Opened the form</span><b>${f.opened||0}</b><span>Started typing</span><b>${f.typed||0}</b><span>Pressed Create account</span><b>${f.pressed||0}</b><span>Account made</span><b>${f.made||0}</b></div>${er?`<p class="tiny muted" style="margin-top:4px">Last messages people saw after pressing: ${er}.</p>`:''}<p class="tiny muted" style="margin-top:4px">Counted from 29 Dec 2026, 22:00. Phones still holding an older copy of the site are not counted.</p>`}
 /* ---- Overview: today's numbers, one tap to the Live screen ---- */
 function a2TodayHtml(){const d=LV.data;if(A2.old)return '';if(!d||!d.people)return '<button class="a2-today" onclick="lvOpen()"><b>Today</b><span class="tiny muted">Loading\u2026</span></button>';
   const top=Object.entries(d.todaySources||{}).filter(x=>x[0]!=='direct'&&x[0]!=='not known yet').sort((a,b)=>b[1]-a[1])[0];
-  return `<button class="a2-today" onclick="lvOpen()"><b>Today: ${d.today||0} visitor${d.today===1?'':'s'} · ${d.joinedToday||0} new account${d.joinedToday===1?'':'s'}</b><span class="tiny muted">${top?'Most came from '+h(top[0])+' ('+top[1]+'). ':''}Tap to see who is on, their device and where they came from.</span></button>`}
+  return `<button class="a2-today" onclick="lvOpen()"><b>Today: ${d.today||0} visitor${d.today===1?'':'s'} · ${d.joinedToday||0} new account${d.joinedToday===1?'':'s'}</b>${a2SuWarn(d)?`<span class="a2-warn">${a2SuWarn(d)}</span>`:''}<span class="tiny muted">${d.funnel?'Sign up form: '+(d.funnel.opened||0)+' opened, '+(d.funnel.typed||0)+' typed, '+(d.funnel.pressed||0)+' pressed Create. ':''}${top?'Most came from '+h(top[0])+' ('+top[1]+'). ':''}Tap to see who is on, their device and where they came from.</span></button>`}
 if(typeof admTilesHtml==='function'){const f=admTilesHtml;admTilesHtml=function(){return a2TodayHtml()+f.apply(this,arguments)}}
 {const f=lvPaint;lvPaint=function(){const r=f.apply(this,arguments);try{document.querySelectorAll('.a2-today').forEach(e=>e.outerHTML=a2TodayHtml())}catch(e){}return r}}
 /* ---- Accounts: the wide table needed sideways scrolling on a phone ---- */
@@ -1367,7 +1372,20 @@ body.au-on #hb{display:none!important}
 @media(min-width:800px){body.au-on main>.g2-land:first-child{padding:26px max(22px,calc(50% - 230px)) 96px}body.au-on #g2-auth{max-width:500px;margin:-64px auto 24px;border-radius:28px;box-shadow:0 24px 60px rgba(17,12,70,.16);padding:26px 26px 14px}}
 </style>
 <script>
-function auDecorate(){try{const on=S.route==='landing'&&!!S.authPage&&!me();document.body.classList.toggle('au-on',on);if(!on)return;
+/* ===== 29 Dec night: sign up health. The advert form was broken for seven hours on 29 Dec and the admin could not tell.
+   Each device now reports how far it got on the sign up form: 1 opened, 2 typed, 3 pressed Create account, 4 account made
+   (or told to confirm the email), and the last message it was shown after pressing. It rides on the visitor ping.
+   Nothing that was typed is sent. Server: supabase/r10-suhealth.sql. Admin view: a2Su in r10-admin2. ===== */
+const SU={st:0,err:'',at:0,t:null};
+function suStep(n,err){try{if(S.preview)return;if(err)SU.err=String(err).slice(0,60);if(n>SU.st)SU.st=n;else if(!err)return;clearTimeout(SU.t);SU.t=setTimeout(()=>{try{LV.last=0;lvPing(true)}catch(e){}},1200)}catch(e){}}
+function suWire(){const fm=document.querySelector('#su-n')?.closest('form');if(!fm)return;suStep(1);if(fm.dataset.su)return;fm.dataset.su=1;
+  fm.addEventListener('input',e=>{if(e.isTrusted&&e.target.type!=='checkbox'&&e.target.value)suStep(2)});
+  fm.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.textContent.trim()!=='Create account')return;SU.at=Date.now();suStep(3);
+    setTimeout(()=>{const bad=document.contains(fm)&&fm.querySelector(':invalid');if(bad)suStep(0,'not filled in '+({'su-terms':'tick','su-risk':'tick','su-pw':'password','su-e':'email','su-p':'cellphone'}[bad.id]||'name'))},60)})}
+if(typeof a2Info==='function'){const f=a2Info;a2Info=function(){const i=f.apply(this,arguments);if(SU.st){i.su=SU.st;if(SU.err)i.err=SU.err}return i}}
+{const f=toast;toast=function(m){try{if(Date.now()-SU.at<4000&&!me())suStep(0,m)}catch(e){}return f.apply(this,arguments)}}
+{const f=modal;modal=function(m){try{if(Date.now()-SU.at<15000&&/Check your email/i.test(String(m||'')))suStep(4)}catch(e){}return f.apply(this,arguments)}}
+function auDecorate(){try{const on=S.route==='landing'&&!!S.authPage&&!me();document.body.classList.toggle('au-on',on);if(!on)return;suWire();
   /* 29 Dec night: the typed fields survived a detour to a policy page, the two ticks did not. Kept per side, since the wording differs. */
   {const fm=document.querySelector('#su-n')?.closest('form'),ks=['su-terms','su-risk'],T=S.auTicks||{};if(fm&&!fm.dataset.auT){fm.dataset.auT=1;if(T.role===S.signupRole)ks.forEach(k=>{const e=document.getElementById(k);if(e&&T[k])e.checked=true});
     fm.addEventListener('change',()=>{S.auTicks={role:S.signupRole,...Object.fromEntries(ks.map(k=>[k,!!document.getElementById(k)?.checked]))}})}}
@@ -1379,7 +1397,7 @@ function auDecorate(){try{const on=S.route==='landing'&&!!S.authPage&&!me();docu
     d.querySelector('button').onclick=()=>{S.authMode=login?'signup':'login';render();scrollTo(0,0)};const kid=box.querySelector('.kc-link'),links=box.querySelector('.links');box.insertBefore(d,kid||links||null)}
  }catch(e){console.warn('auth look',e)}}
 /* A visitor who opened a policy from the sign up form had only "Legal centre" to tap, and no way back to the form on the page. */
-function auBack(){try{if(me()){S.auTicks=null;return}const m=document.querySelector('#app main');if(!m||!S.authPage||S.route==='landing'||m.querySelector('.au-back'))return;
+function auBack(){try{if(me()){S.auTicks=null;if(SU.st===3&&Date.now()-SU.at<120000)suStep(4);return}const m=document.querySelector('#app main');if(!m||!S.authPage||S.route==='landing'||m.querySelector('.au-back'))return;
   const b=document.createElement('button'),a=S.authPage,mo=S.authMode;b.type='button';b.className='btn sm au-back';b.textContent='\u2039 Back to '+(mo==='signup'?'sign up':'log in');
   b.onclick=()=>{go('landing');if(!S.authPage){S.authPage=a;S.authMode=mo;render()}};m.prepend(b)}catch(e){console.warn('auth back',e)}}
 {const f=render;render=function(){const r=f.apply(this,arguments);auDecorate();auBack();return r}}
