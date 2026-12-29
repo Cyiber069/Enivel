@@ -1363,10 +1363,14 @@ body.au-on .auth .links{margin-top:10px;justify-content:center;opacity:.8}
 body.au-on main>.g2-land:last-child{padding:4px 20px 26px;margin:0 auto;text-align:center;background:var(--bg);max-width:none}
 /* the help bubble sat on top of "Forgot password?" */
 body.au-on #hb{display:none!important}
+.au-back{position:sticky;top:10px;z-index:6;margin:0 0 12px;background:var(--fg);color:var(--bg);border:0;box-shadow:0 8px 20px rgba(17,12,70,.22)}
 @media(min-width:800px){body.au-on main>.g2-land:first-child{padding:26px max(22px,calc(50% - 230px)) 96px}body.au-on #g2-auth{max-width:500px;margin:-64px auto 24px;border-radius:28px;box-shadow:0 24px 60px rgba(17,12,70,.16);padding:26px 26px 14px}}
 </style>
 <script>
 function auDecorate(){try{const on=S.route==='landing'&&!!S.authPage&&!me();document.body.classList.toggle('au-on',on);if(!on)return;
+  /* 29 Dec night: the typed fields survived a detour to a policy page, the two ticks did not. Kept per side, since the wording differs. */
+  {const fm=document.querySelector('#su-n')?.closest('form'),ks=['su-terms','su-risk'],T=S.auTicks||{};if(fm&&!fm.dataset.auT){fm.dataset.auT=1;if(T.role===S.signupRole)ks.forEach(k=>{const e=document.getElementById(k);if(e&&T[k])e.checked=true});
+    fm.addEventListener('change',()=>{S.auTicks={role:S.signupRole,...Object.fromEntries(ks.map(k=>[k,!!document.getElementById(k)?.checked]))}})}}
   const top=document.querySelector('.l2-authtop');if(!top||top.dataset.au)return;top.dataset.au=1;
   const tag=top.querySelector('span');if(tag){tag.textContent='Enivel';tag.className='au-brand'}
   const login=(S.authMode||'login')==='login',head=document.querySelector('#g2-auth-head'),box=document.querySelector('#g2-auth .box');
@@ -1374,6 +1378,10 @@ function auDecorate(){try{const on=S.route==='landing'&&!!S.authPage&&!me();docu
   if(box&&!(document.querySelector('.al-alt')&&!login)){const d=document.createElement('p');d.className='au-switch';d.innerHTML=login?'New to Enivel? <button type="button">Create account</button>':'Have an account? <button type="button">Log in</button>';
     d.querySelector('button').onclick=()=>{S.authMode=login?'signup':'login';render();scrollTo(0,0)};const kid=box.querySelector('.kc-link'),links=box.querySelector('.links');box.insertBefore(d,kid||links||null)}
  }catch(e){console.warn('auth look',e)}}
-{const f=render;render=function(){const r=f.apply(this,arguments);auDecorate();return r}}
+/* A visitor who opened a policy from the sign up form had only "Legal centre" to tap, and no way back to the form on the page. */
+function auBack(){try{if(me()){S.auTicks=null;return}const m=document.querySelector('#app main');if(!m||!S.authPage||S.route==='landing'||m.querySelector('.au-back'))return;
+  const b=document.createElement('button'),a=S.authPage,mo=S.authMode;b.type='button';b.className='btn sm au-back';b.textContent='\u2039 Back to '+(mo==='signup'?'sign up':'log in');
+  b.onclick=()=>{go('landing');if(!S.authPage){S.authPage=a;S.authMode=mo;render()}};m.prepend(b)}catch(e){console.warn('auth back',e)}}
+{const f=render;render=function(){const r=f.apply(this,arguments);auDecorate();auBack();return r}}
 auDecorate();
 </script> </body></html> 
