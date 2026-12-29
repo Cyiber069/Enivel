@@ -280,7 +280,7 @@ function stAuth(){const tm=document.querySelector('#su-terms');if(!tm||tm.datase
   if(links.length>3){const all=document.createElement('details');all.className='st2-pol';all.innerHTML=`<summary>Read them (${links.length})</summary> `;const first=links[0];let n=first;const nodes=[];while(n&&n!==links[links.length-1]){nodes.push(n);n=n.nextSibling}nodes.push(links[links.length-1]);first.before(all);nodes.forEach(x=>all.append(x));const nx=all.nextSibling;if(nx&&nx.nodeType===3)nx.data=nx.data.replace(/^\s*\.\s*/,' ');lab.classList.add('st2-terms');
     const sp=document.createElement('span');[...lab.childNodes].filter(x=>x!==tm).forEach(x=>sp.append(x));lab.append(sp)}
   const rf=document.querySelector('#su-ref'),fd=rf&&rf.closest('.field');if(fd&&!rf.value){fd.style.display='none';const b=document.createElement('button');b.type='button';b.className='st2-ref';b.textContent='Have a referral code?';b.onclick=()=>{fd.style.display='';b.remove();rf.focus()};fd.before(b)}
-  const pw=document.querySelector('#su-pw');if(pw)pw.placeholder='6 characters or more';
+  const pw=document.querySelector('#su-pw');if(pw){const n=S.cloud?8:6;pw.placeholder=n+' characters or more';pw.minLength=n}
   /* reading a policy or switching Parent / Driver must not empty the form */
   const fm=tm.closest('form'),ids=['su-n','su-e','su-p','su-pw'],D=S.stSu||{};ids.forEach(k=>{const e=document.getElementById(k);if(e&&!e.value&&D[k])e.value=D[k]});fm&&fm.addEventListener('input',()=>{S.stSu=Object.fromEntries(ids.map(k=>[k,document.getElementById(k)?.value]))})}
 const r=render;render=function(){const o=r.apply(this,arguments);try{if(me())S.stSu=null;else stAuth()}catch(e){}return o}}
@@ -1253,7 +1253,7 @@ if(typeof L!=='undefined'&&L.tileLayer&&!L.tileLayer._m5){const f=L.tileLayer,w=
 const AL={parent:['Find a checked school driver near you',['Driver papers checked before you can book','See the trip live on the map','No sign-up fee and no lock in']],
   driver:['Fill your empty seats',['Parents near your route find you and book','They pay in the app, so no chasing','Free to join. R100 a month, only in months a child pays']]};
 const AL_LINK=/[?&]signup=(parent|driver)/.test(location.search);
-function alDecorate(){try{if(S.route!=='landing'||!S.authPage||S.authMode!=='signup'||me())return;const f=document.querySelector('#su-n')?.closest('form');if(!f||f.dataset.al)return;f.dataset.al=1;
+function alDecorate(){try{if(S.route!=='landing'||!S.authPage||S.authMode!=='signup'||me())return;const f=document.querySelector('#su-n')?.closest('form');if(!f||f.dataset.alDone)return;f.dataset.alDone=1;
   const role=S.signupRole==='driver'?'driver':'parent',[head,pts]=AL[role],box=f.closest('.card')||f.parentElement,h2=[...(box.querySelectorAll('h2'))].find(e=>!f.contains(e))||document.querySelector('#app main h2');if(!h2)return;
   const sub=h2.nextElementSibling&&h2.nextElementSibling.tagName==='P'?h2.nextElementSibling:null;h2.textContent=head;if(sub)sub.textContent='Create your free account. No card needed.';
   const tick='<i><svg viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 8.5 3 3 6-7"/></svg></i>';
@@ -1261,7 +1261,7 @@ function alDecorate(){try{if(S.route!=='landing'||!S.authPage||S.authMode!=='sig
   if(AL_LINK){/* they chose a side by tapping the advert: fold the two choosers away */
     const pick=[...f.querySelectorAll('button[type=button]')].find(b=>/^Parent/.test(b.textContent.trim()));if(pick&&pick.parentElement.children.length<=3)pick.parentElement.style.display='none';
     const sw=[...document.querySelectorAll('#app main button')].find(b=>!f.contains(b)&&b.textContent.trim()==='Sign up');if(sw&&sw.parentElement.children.length<=3)sw.parentElement.style.display='none';
-    document.querySelectorAll('#app main [data-al]').forEach(b=>b.onclick=()=>{const v=b.dataset.al;if(v==='login')S.authMode='login';else S.signupRole=v;render()})}
+    document.querySelectorAll('#app main .al-alt button[data-al]').forEach(b=>b.onclick=()=>{const v=b.dataset.al;if(v==='login')S.authMode='login';else S.signupRole=v;render()})}
  }catch(e){console.warn('adland',e)}}
 {const f=render;render=function(){const r=f.apply(this,arguments);alDecorate();return r}}
 alDecorate();
