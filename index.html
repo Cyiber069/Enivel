@@ -1432,9 +1432,14 @@ function auBack(){try{if(me()){S.auTicks=null;if(SU.st===3&&Date.now()-SU.at<120
    arriving redraws the screen while the route is still the log in one. tests/signup.py showed the same after "Create account".
    Now the log in screen stays up, with a "One moment" note, until the app moves on.
    shortcut: the hold lets go after 8 seconds so a sign in that dies half way cannot freeze the screen; it then draws as before. */
-const auBusy=f=>async function(){document.body.classList.add('au-wait');try{return await f.apply(this,arguments)}finally{document.body.classList.remove('au-wait')}};
-if(typeof faceLogin==='function')faceLogin=auBusy(faceLogin);
-login=auBusy(login);
+let auN=0,auAt=0;
+const auBusy=f=>async function(){if(!auN++)auAt=Date.now();document.body.classList.add('au-wait');try{return await f.apply(this,arguments)}finally{if(!--auN)document.body.classList.remove('au-wait')}};
+/* 30 Dec 01:20, owner's own test sign up: a second tap on Create account while the first was still on its way was sent too, and the
+   server answered "already has an account" about the account being made that very second. A second tap is now ignored for up to
+   10 seconds while the first is busy. shortcut: time limit, not a hard lock, so a request that hangs cannot block the password box. */
+const auOnce=f=>function(){if(auN&&Date.now()-auAt<10000)return;return f.apply(this,arguments)};
+if(typeof faceLogin==='function')faceLogin=auOnce(auBusy(faceLogin));
+login=auOnce(auBusy(login));register=auOnce(auBusy(register));
 {const f=otpModal;otpModal=function(t,o,e){return f.call(this,t,o,typeof e==='function'?auBusy(e):e)}}
 {const f=render;render=function(){
   if(S.session&&S.route==='landing'&&!S.preview&&document.body.classList.contains('au-on')&&me()){
