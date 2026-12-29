@@ -1335,4 +1335,45 @@ document.addEventListener('click',e=>{if(!S.preview)return;const a=e.target.clos
    The parent home showed a drawing until both home and school were set. It is a real map from the start now. The map code already
    centres on the one known place, or on Johannesburg when nothing is known. ===== */
 {const f=sceneSVG;sceneSVG=function(){const t=f.apply(this,arguments);try{const j=journey();if(j.pickupGeo&&j.dropoffGeo)return t;const r=t.replace(/<div class="scene">[\s\S]*?<\/svg>\s*<\/div>/,'<div data-mount="rmap" data-mode="home"></div>');return r}catch(e){return t}}}
+</script><style>
+/* 29 Dec, owner on the login screen: "looks ass". Same look as the welcome slides now: brand colour on top with the
+   headline, the form on a white sheet. One way to say each thing, nothing floating over the form. */
+body.au-on header.top{display:none}
+body.au-on .shell,body.au-on .shell>main{padding:0!important;margin:0!important;max-width:none!important}
+body.au-on main>.g2-land:first-child{max-width:none;margin:0;padding:calc(env(safe-area-inset-top,0px) + 10px) 22px 56px;background:linear-gradient(165deg,#4338ca 0%,#6366f1 42%,#22b8e8 100%);color:#fff;position:relative;overflow:hidden;border-radius:0}
+body.au-on main>.g2-land:first-child::before{content:"";position:absolute;width:420px;height:420px;border-radius:50%;right:-190px;top:-150px;background:rgba(255,255,255,.09)}
+body.au-on .l2-authtop{position:relative;display:flex;align-items:center;justify-content:space-between;margin:0 -6px 14px;padding:0}
+body.au-on .l2-back{color:#fff!important;background:rgba(255,255,255,.16)!important;border:0!important;border-radius:99px;padding:0 14px;min-height:38px;font-weight:700}
+body.au-on .au-brand{font-family:var(--display);font-weight:700;font-size:1.3rem;letter-spacing:-.05em;color:#fff!important;opacity:1}
+body.au-on .g2-auth-head{position:relative;text-align:left;margin:0;padding:0;max-width:520px}
+body.au-on .g2-auth-head h2{color:#fff;font-family:var(--display);font-size:1.75rem;line-height:1.12;letter-spacing:-.04em;margin:0}
+body.au-on .g2-auth-head>p{color:rgba(255,255,255,.88);margin:6px 0 0;font-size:.98rem}
+body.au-on .al-pts{margin:14px 0 0;max-width:none;color:#fff}body.au-on .al-pts i{background:#fff}body.au-on .al-pts i svg{stroke:#4338ca}
+body.au-on .al-alt{justify-content:flex-start;color:rgba(255,255,255,.85);margin:12px 0 0}body.au-on .al-alt button{color:#fff}
+body.au-on #g2-auth{position:relative;margin:-30px 0 0;padding:22px 20px 8px;background:var(--bg);border-radius:30px 30px 0 0;max-width:none}
+body.au-on .auth{padding:0;margin:0 auto;max-width:460px}body.au-on .auth .box{border:0;box-shadow:none;background:none;padding:0;margin:0;max-width:none}
+body.au-on .auth .seg{display:none}
+body.au-on .auth .bio{width:100%;min-height:54px;border:0;border-radius:16px;background:linear-gradient(100deg,#4f46e5,#22a7e0);color:#fff;font-weight:800;font-size:1rem;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 10px 24px rgba(79,70,229,.28)}
+body.au-on .auth .bio svg{stroke:#fff;width:24px;height:24px;flex:none}body.au-on .auth .bio+p{display:none}
+body.au-on .auth .orline{margin:16px 0 14px}
+body.au-on .au-switch{text-align:center;margin:16px 0 4px;font-size:.95rem;color:var(--fg2)}
+body.au-on .au-switch button{border:0;background:none;font:inherit;font-weight:800;color:var(--fg);text-decoration:underline;padding:8px 4px;min-height:40px;cursor:pointer}
+body.au-on .auth .kc-link{border:0!important;background:none!important;box-shadow:none!important;width:auto;margin:0 auto;display:flex;padding:8px 12px;min-height:40px;font-size:.9rem;font-weight:700;color:var(--fg2)}
+body.au-on .auth .links{margin-top:10px;justify-content:center;opacity:.8}
+body.au-on main>.g2-land:last-child{padding:4px 20px 26px;margin:0 auto;text-align:center;background:var(--bg);max-width:none}
+/* the help bubble sat on top of "Forgot password?" */
+body.au-on #hb{display:none!important}
+@media(min-width:800px){body.au-on main>.g2-land:first-child{padding:26px max(22px,calc(50% - 230px)) 96px}body.au-on #g2-auth{max-width:500px;margin:-64px auto 24px;border-radius:28px;box-shadow:0 24px 60px rgba(17,12,70,.16);padding:26px 26px 14px}}
+</style>
+<script>
+function auDecorate(){try{const on=S.route==='landing'&&!!S.authPage&&!me();document.body.classList.toggle('au-on',on);if(!on)return;
+  const top=document.querySelector('.l2-authtop');if(!top||top.dataset.au)return;top.dataset.au=1;
+  const tag=top.querySelector('span');if(tag){tag.textContent='Enivel';tag.className='au-brand'}
+  const login=(S.authMode||'login')==='login',head=document.querySelector('#g2-auth-head'),box=document.querySelector('#g2-auth .box');
+  if(login&&head){const h=head.querySelector('h2'),p=head.querySelector('p');const nm=document.querySelector('#g2-auth .bio+p');if(h)h.textContent=(nm&&/^Welcome back, \S/.test(nm.textContent.trim()))?nm.textContent.trim():'Welcome back';if(p)p.textContent='Log in to carry on.'}
+  if(box&&!(document.querySelector('.al-alt')&&!login)){const d=document.createElement('p');d.className='au-switch';d.innerHTML=login?'New to Enivel? <button type="button">Create account</button>':'Have an account? <button type="button">Log in</button>';
+    d.querySelector('button').onclick=()=>{S.authMode=login?'signup':'login';render();scrollTo(0,0)};const kid=box.querySelector('.kc-link'),links=box.querySelector('.links');box.insertBefore(d,kid||links||null)}
+ }catch(e){console.warn('auth look',e)}}
+{const f=render;render=function(){const r=f.apply(this,arguments);auDecorate();return r}}
+auDecorate();
 </script> </body></html> 
