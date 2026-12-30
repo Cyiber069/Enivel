@@ -248,7 +248,7 @@ function wlRide(el){const van=el.querySelector('.wl-van');if(!van)return;const r
   if(matchMedia('(prefers-reduced-motion:reduce)').matches)put(1);else{put(0);requestAnimationFrame(step)}}
 function wlDraw(){const el=wlEl();if(!el)return;const L=SC[W.role],[t,p,f]=L[W.i];el.querySelector('.wl-sc').innerHTML=f();wlRide(el);el.querySelector('h2').textContent=t;el.querySelector('p').textContent=p;
   el.querySelector('.wl-dots').innerHTML=L.map((s,k)=>`<button class="${k===W.i?'on':''}" data-i="${k}" aria-label="Slide ${k+1}: ${s[0]}"><i></i></button>`).join('');
-  el.querySelectorAll('.wl-role button').forEach(b=>{b.classList.toggle('on',b.dataset.r===W.role);b.setAttribute('aria-pressed',b.dataset.r===W.role)});el.querySelector('[data-go=signup]').textContent=W.role==='driver'?'Create a driver account':'Create account';wlFit()}
+  el.querySelectorAll('.wl-role button').forEach(b=>{b.classList.toggle('on',b.dataset.r===W.role);b.setAttribute('aria-pressed',b.dataset.r===W.role)});el.querySelector('[data-go=signup]').textContent=W.role==='driver'?'Create a driver account':'Create a parent account';wlFit()}
 function wlTimer(){clearInterval(W.t);if(!matchMedia('(prefers-reduced-motion:reduce)').matches)W.t=setInterval(()=>{if(!document.hidden)wlStep(1)},6500)}
 function wlStep(n){W.i=(W.i+n+3)%3;wlDraw()}
 window.wlClose=function(){W.done=true;clearInterval(W.t);const el=wlEl();if(el){el.classList.add('out');setTimeout(()=>el.remove(),270)}};
@@ -1446,6 +1446,11 @@ if(typeof lvPage==='function'){const f=lvPage;lvPage=function(){let p=f.apply(th
   const t=sc?sc.dataset.k+': '+sc.dataset.st:!m?'':m.querySelector('#pi-save')?'ID step':m.querySelector('#v-make')?'vehicle form':m.querySelector('#r-name')?'route form':/child|kind|ingane/i.test((m.querySelector('h3')||{}).textContent||'')?'child form':'';
   if(t)p=(p+' > '+t).slice(0,40)}catch(e){}return p}}
 if(typeof lvPageName==='function'){const f=lvPageName;lvPageName=function(p){const a=String(p||'').split(' > ');return f.call(this,a[0])+(a[1]?', '+a[1]:'')}}
+/* 30 Dec 14:11, owner's screenshot of the welcome screen with a black sheet: "make the sign in or login light mode only".
+   A phone that once picked the dark look kept it on the welcome, log in and sign up screens after logging out. Those screens are
+   always light now. The picked look is not changed, it comes back the moment the person is signed in (auLook runs on every redraw,
+   after the log in screen has let go, so the log in screen does not flip dark while "One moment" shows). */
+function auLook(){try{const want=me()&&S.theme==='dark'?'dark':'light',r=document.documentElement;if(r.getAttribute('data-theme')!==want)r.setAttribute('data-theme',want)}catch(e){}}
 let auN=0,auAt=0;
 const auBusy=f=>async function(){if(!auN++)auAt=Date.now();document.body.classList.add('au-wait');try{return await f.apply(this,arguments)}finally{if(!--auN)document.body.classList.remove('au-wait')}};
 /* 30 Dec 01:20, owner's own test sign up: a second tap on Create account while the first was still on its way was sent too, and the
@@ -1459,7 +1464,7 @@ login=auOnce(auBusy(login));register=auOnce(auBusy(register));
   if(S.session&&S.route==='landing'&&!S.preview&&document.body.classList.contains('au-on')&&me()){
     if(!S.auHold){S.auHold=Date.now();setTimeout(()=>{if(S.auHold)render()},8200)}
     if(Date.now()-S.auHold<8000)return}
-  S.auHold=0;
+  S.auHold=0;auLook();
   const a=document.activeElement,id=a&&a.id&&/^(INPUT|TEXTAREA)$/.test(a.tagName)&&a.closest('#app')?a.id:'',rt=S.route;let pos=null;try{pos=id?a.selectionStart:null}catch(e){}
   const r=f.apply(this,arguments);
   try{if(id&&S.route===rt){const n=document.getElementById(id);if(n&&n!==a&&document.activeElement!==n){n.focus({preventScroll:true});if(pos!=null)try{n.setSelectionRange(pos,pos)}catch(e){}}}}catch(e){}
