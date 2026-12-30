@@ -1153,6 +1153,12 @@ termsGate=lg4Gate;lg10Gate=lg4Gate;lg2Gate=lg4Gate;
 .a2-p .grow{flex:1;min-width:0}.a2-p b{display:block;font-size:.92rem}.a2-p.dim{opacity:.62}
 .a2-p .btn{flex-shrink:0;white-space:nowrap}.a2-p i.lv-dot{margin-top:6px;flex-shrink:0}
 .a2-sec{margin:16px 0 4px}.a2-today{display:block;width:100%;text-align:left;margin:0 0 12px;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font:inherit;cursor:pointer}
+.rg-bar{display:flex;gap:6px;overflow-x:auto;padding:2px 0 12px;scrollbar-width:none}.rg-bar::-webkit-scrollbar{display:none}
+.rg-bar button{flex:none;border:1px solid var(--line);background:var(--bg);color:var(--fg);font:inherit;font-weight:600;font-size:.86rem;padding:8px 13px;min-height:40px;border-radius:99px;cursor:pointer}
+.rg-bar button.on{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.rg-dates{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 8px}.rg-dates label{font-size:.78rem;font-weight:600;color:var(--fg2)}
+.rg-dates input{display:block;width:100%;margin-top:4px;min-height:44px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);color:var(--fg);font:inherit;padding:8px 10px}
+.g2-src.rg-days>div{cursor:pointer}.g2-src.rg-days b{min-width:84px;white-space:nowrap}.g2-src.rg-days span{min-width:92px}
 .a2-warn{color:#b91c1c;font-weight:700}.a2-today b{font-size:.95rem}.a2-today span{display:block;margin-top:2px}
 .a2-acc{margin-bottom:10px;padding:14px}.a2-acc .row{gap:8px}.a2-acc h4{font-size:1rem;margin:0}.a2-acc .a2-act{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.a2-acc .a2-act .btn{flex:1;min-width:92px;justify-content:center;text-align:center}
 </style>
@@ -1202,7 +1208,8 @@ function a2Bars(o){const e=Object.entries(o||{}).sort((a,b)=>b[1]-a[1]).slice(0,
 function a2Body(){const d=LV.data,r=d.byRole||{},P=d.people||[],on=P.filter(p=>p.live&&!p.mine),gone=P.filter(p=>!p.live&&!p.mine),mine=P.filter(p=>p.mine);
   const tile=(l,v)=>`<div><span class="tiny muted">${l}</span><b>${v||0}</b></div>`,sec=t=>`<div class="eyebrow a2-sec">${t}</div>`;
   const jb=Object.entries(d.joinedTodayBy||{}).sort((a,b)=>b[1]-a[1]).map(([k,n])=>n+' from '+h(k)).join(', ');
-  return `<div class="lv-big"><i class="lv-dot"></i>${d.now}</div><div class="small muted">${d.now===1?'person is':'people are'} on Enivel right now (last 90 seconds). Your own devices are not counted${d.mineNow?': '+d.mineNow+' of yours '+(d.mineNow===1?'is':'are')+' on now':''}.</div>
+  if(RG.k!=='today')return rgBar()+`<div class="rg-out">${rgBody()}</div>`;
+  return rgBar()+`<div class="lv-big"><i class="lv-dot"></i>${d.now}</div><div class="small muted">${d.now===1?'person is':'people are'} on Enivel right now (last 90 seconds). Your own devices are not counted${d.mineNow?': '+d.mineNow+' of yours '+(d.mineNow===1?'is':'are')+' on now':''}.</div>
    <div class="lv-grid">${tile('Parents',r.parent)}${tile('Drivers',r.driver)}${tile('Kids',r.kid)}${tile('Visitors (not signed in)',r.visitor)}</div>
    ${sec('On right now')}${on.length?on.map(a2Row).join(''):'<p class="small muted">Nobody else is on right now.</p>'}
    ${gone.length?sec('Left in the last 30 minutes')+gone.map(a2Row).join(''):''}
@@ -1215,6 +1222,39 @@ function a2Body(){const d=LV.data,r=d.byRole||{},P=d.people||[],on=P.filter(p=>p
    <p class="tiny muted" style="margin-top:12px">Updates every 15 seconds. Visitors are a random device code, never a name or an IP address. A device you have logged in on as admin is remembered as yours. If one of yours still shows as a visitor, tap \u201cThis is me\u201d.</p>`}
 {const f=lvBody;lvBody=function(){return A2.old||LV.err||!LV.data||!LV.data.people?f.apply(this,arguments):a2Body()}}
 async function a2Mark(sid,mine){try{const{error}=await sb.rpc('presence_mark',{p_sid:sid,p_mine:!!mine});if(error)throw error;toast(mine?'Marked as yours. It is no longer counted':'Counted as a visitor again');lvFetch()}catch(e){toast('Could not save that. Try again')}}
+/* ---- Live: pick the days (30 Dec, owner: "On the live visits let me pick which days I wanna see, if it's one day, yesterday,
+   all time, 10 days ago, kinda like Shopify"). A row of choices on top of the Live sheet. Today is the live view as before.
+   The others read presence_range: one row per device per day, kept 13 months, history from 28 Dec 2026 (supabase/r10-range.sql). ---- */
+const RG={k:'today',from:'',to:'',data:null,key:'',at:0,err:''};
+const rgDay=n=>new Date(Date.now()+72e5-n*864e5).toISOString().slice(0,10);/* the date in South Africa, n days back */
+function rgSpan(){const t=rgDay(0);let s=RG.k==='yesterday'?[rgDay(1),rgDay(1)]:RG.k==='7'?[rgDay(6),t]:RG.k==='30'?[rgDay(29),t]:RG.k==='all'?[null,t]:[RG.from||t,RG.to||RG.from||t];if(s[0]&&s[0]>s[1])s=[s[1],s[0]];return s}
+async function rgLoad(force){if(RG.k==='today'||typeof sb==='undefined'||!sb||!S.admin)return;const[a,b]=rgSpan(),key=RG.k+'|'+a+'|'+b;
+  if(!force&&key===RG.key&&RG.data&&Date.now()-RG.at<60000)return;RG.key=key;RG.at=Date.now();
+  try{const r=await sb.rpc('presence_range',{p_from:a,p_to:b});if(key!==RG.key)return;if(r.error){RG.err=/function|does not exist|schema cache/i.test(r.error.message||'')?'setup':'error';RG.data=null}else{RG.err='';RG.data=r.data}}catch(e){if(key!==RG.key)return;RG.err='error';RG.data=null}
+  rgPaint()}
+function rgPaint(){const e=document.querySelector('.modal[data-lv] .rg-out');if(e)e.innerHTML=rgBody()}
+function rgPick(k,day){if(day)RG.from=RG.to=day;if(k==='pick'&&!RG.from)RG.from=RG.to=rgDay(1);if(k!==RG.k||day){RG.data=null;RG.err=''}RG.k=k;lvPaint();rgLoad(!!day)}
+function rgSet(){const f=document.getElementById('rg-from'),t=document.getElementById('rg-to');if(f&&f.value)RG.from=f.value;if(t&&t.value)RG.to=t.value;RG.data=null;RG.err='';rgPaint();rgLoad(true)}
+const rgFmt=d=>{try{return new Date(d+'T12:00:00').toLocaleDateString('en-ZA',{weekday:'short',day:'numeric',month:'short'})}catch(e){return d}};
+const rgBars=o=>Object.keys(o||{}).length?a2Bars(o):'<p class="tiny muted">Nothing on those days.</p>';
+function rgBar(){const o=[['today','Today'],['yesterday','Yesterday'],['7','7 days'],['30','30 days'],['all','All time'],['pick','Pick days']],t=rgDay(0),mn=RG.data&&RG.data.first?` min="${RG.data.first}"`:'';
+  return `<div class="rg-bar" role="group" aria-label="Which days to show">${o.map(([k,l])=>`<button type="button" class="${RG.k===k?'on':''}" aria-pressed="${RG.k===k}" onclick="rgPick('${k}')">${l}</button>`).join('')}</div>`+
+    (RG.k==='pick'?`<div class="rg-dates"><label>From<input type="date" id="rg-from" value="${h(RG.from)}"${mn} max="${t}" onchange="rgSet()"></label><label>To<input type="date" id="rg-to" value="${h(RG.to)}"${mn} max="${t}" onchange="rgSet()"></label></div>`:'')}
+function rgBody(){const d=RG.data;if(RG.err==='setup')return '<p class="small">These days need the latest database script first (Supabase SQL editor, supabase/r10-range.sql).</p>';
+  if(RG.err)return '<p class="small">Could not load those days. Check the connection and tap the choice again.</p>';if(!d)return '<p class="small muted">Loading\u2026</p>';
+  const one=d.from===d.to,ttl=(RG.k==='all'?'All time: ':'')+(one?rgFmt(d.from):rgFmt(d.from)+' to '+rgFmt(d.to)),sec=t=>`<div class="eyebrow a2-sec">${t}</div>`,jr=d.joinedRoles||{},f=d.funnel||{};
+  const jb=Object.entries(d.joinedBy||{}).sort((a,b)=>b[1]-a[1]).map(([k,n])=>n+' from '+h(k)).join(', '),who=[jr.driver?jr.driver+' driver'+(jr.driver===1?'':'s'):'',jr.parent?jr.parent+' parent'+(jr.parent===1?'':'s'):''].filter(Boolean).join(', ');
+  const L={'signup driver':'Driver ad link','signup parent':'Parent ad link','home':'Home page','school link':'A school link','not known':'Not known'},lands={};Object.entries(d.lands||{}).forEach(([k,n])=>{const l=L[k]||k;lands[l]=(lands[l]||0)+n});
+  const er=(d.funnelErrs||[]).map(h).join(' \u00b7 '),days=d.days||[],mx=Math.max(1,...days.map(x=>x.v));
+  return `<p class="small" style="margin:2px 0 8px"><b>${h(ttl)}</b></p>
+   <div class="lv-rows"><span>Devices that opened Enivel</span><b>${d.visitors||0}</b><span>Devices with someone signed in</span><b>${d.signedIn||0}</b><span>New accounts</span><b>${d.joined||0}</b></div>${d.joined?`<p class="tiny muted" style="margin-top:4px">${h(who)}${jb?' \u00b7 '+jb:''}.</p>`:''}
+   ${sec('Sign up form')}<div class="lv-rows"><span>Opened the form</span><b>${f.opened||0}</b><span>Started typing</span><b>${f.typed||0}</b><span>Pressed Create account</span><b>${f.pressed||0}</b><span>Account made</span><b>${f.made||0}</b></div>${er?`<p class="tiny muted" style="margin-top:4px">Last messages people saw after pressing: ${er}.</p>`:''}
+   ${days.length>1?sec('Day by day, tap a day to open it')+`<div class="g2-src rg-days">${days.map(x=>`<div onclick="rgPick('pick','${h(x.d)}')"><span>${h(rgFmt(x.d))}</span><div class="bar"><i style="width:${Math.round(x.v/mx*100)}%"></i></div><b>${x.v}${x.j?' \u00b7 '+x.j+' new':''}</b></div>`).join('')}</div>`:''}
+   ${sec('Where visitors came from')}${rgBars(d.sources)}${sec('Landed on')}${rgBars(lands)}${sec('Phones and computers')}${rgBars(d.os)}${sec('Opened in')}${rgBars(d.apps)}
+   <p class="tiny muted" style="margin-top:12px">A device counts once for the days picked, however often it came back. Your own devices are left out. Visitor history starts on ${h(rgFmt(d.first))}, the sign up form is counted from 29 Dec 2026, 22:00. Daily lines are kept for 13 months.</p>`}
+/* the sheet is redrawn every 15 seconds: not while a date is being picked, and the heading follows the choice */
+{const f=lvPaint;lvPaint=function(){const a=document.activeElement;if(a&&/^rg-(from|to)$/.test(a.id||''))return;const r=f.apply(this,arguments);try{const m=document.querySelector('.modal[data-lv] h3');if(m)m.textContent=RG.k==='today'?'Live now':'Visitors'}catch(e){}return r}}
+{const f=lvOpen;lvOpen=function(){RG.k='today';return f.apply(this,arguments)}}
 /* ---- sign up form health (29 Dec night): how far visitors get, and a warning when nobody gets through ---- */
 function a2SuWarn(d){const f=d&&d.funnel;if(!f)return '';return f.opened>=6&&!f.typed?f.opened+' people opened the sign up form today and nobody typed. Test the form now.':f.pressed>=3&&!f.made?f.pressed+' people pressed Create account today and none got an account. Test the form now.':''}
 function a2Su(d){const f=d.funnel;if(!f)return '';const w=a2SuWarn(d),er=(d.funnelErrs||[]).map(h).join(' \u00b7 ');
@@ -1245,7 +1285,7 @@ function a2Accounts(){const q=(S.filters.aq||'').toLowerCase(),role=S.filters.ar
     if(!S.adminApp&&!location.hash&&S.route==='a-home'&&/^(parent|driver|kid)$/.test(v))setTimeout(()=>{if(S.admin&&!S.adminApp&&S.route==='a-home'){S.adminApp=v;go(v==='parent'?'p-home':v==='driver'?'d-home':'k-home')}},0)}
    else sessionStorage.setItem('enivel_admview',S.adminApp||'')}else if(A2.restored)sessionStorage.removeItem('enivel_admview')}catch(e){}return r}}
 /* ---- privacy policy: say what the signal now carries ---- */
-if(typeof legalDoc==='function'){const d=legalDoc('privacy');if(d&&!d._a2){const b=d.body;d.body=function(){return String(b.apply(this,arguments)).replace(/<h3>Live usage count<\/h3><p>[\s\S]*?<\/p>/,'<h3>Live usage count</h3><p>While Enivel is open on your screen, it sends a small signal about every 30 seconds with a random device code (not your name), the screen you are on, the kind of device (for example iPhone, Android or computer), the browser or app Enivel is opened in, and where you came from (for example a Facebook link or a search) with the first Enivel link you opened. Your IP address is not saved with it. Enivel uses this to count how many people are using the service, to see which adverts and links bring people to Enivel, and to make the service work on the devices people use. If you are logged in, the Enivel administrator can also see that your account is open. These signals are deleted after 2 days. If you create an account, where you came from is saved on your profile.</p>')};d._a2=1}}
+if(typeof legalDoc==='function'){const d=legalDoc('privacy');if(d&&!d._a2){const b=d.body;d.body=function(){return String(b.apply(this,arguments)).replace(/<h3>Live usage count<\/h3><p>[\s\S]*?<\/p>/,'<h3>Live usage count</h3><p>While Enivel is open on your screen, it sends a small signal about every 30 seconds with a random device code (not your name), the screen or form you are on, the kind of device (for example iPhone, Android or computer), the browser or app Enivel is opened in, where you came from (for example a Facebook link or a search) with the first Enivel link you opened, and how far you got on the sign up form (never what you typed). Your IP address is not saved with it. Enivel uses this to count how many people are using the service, to see which adverts and links bring people to Enivel, to find the screens where people get stuck, and to make the service work on the devices people use. If you are logged in, the Enivel administrator can also see that your account is open. The live signal is deleted after 2 days. So that days can be compared, Enivel also keeps one line per device for each day it was used, with the same details, the kind of account (for example parent or driver) and whether someone was logged in, but not who. These daily lines are deleted after 13 months. If you create an account, where you came from is saved on your profile.</p>')};d._a2=1}}
 </script><style>:root[data-theme=dark] .leaflet-tile-pane img.leaflet-tile{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)}@media (prefers-color-scheme:dark){:root:not([data-theme]) .leaflet-tile-pane img.leaflet-tile{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)}}</style>
 <script>
 /* ===== 28 Dec 23:20 owner: "You broke the map". CARTO's free picture tiles began answering every request with an
