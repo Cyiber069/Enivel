@@ -397,6 +397,9 @@ function stPayMonth(){const u=me();return u&&stMonthOver()&&!parentMonth(u).unpa
 .sc-need{grid-column:1/-1;margin-top:6px}.sc-need h3{margin:0}.sc-need p{margin:3px 0 0}
 .sc-miss{display:flex;gap:8px;align-items:flex-start;font-size:.86rem;line-height:1.45;margin-top:8px;padding:9px 12px;border-radius:12px;background:color-mix(in srgb,#f59e0b 13%,var(--bg))}
 @media(prefers-reduced-motion:reduce){.scn-box i{animation:none;top:50%}}
+/* 30 Dec: when the browser gives no camera (the Facebook and Instagram browsers often do not) the moving line made it look like it
+   was still scanning. The frame goes away and the photo button becomes the main one. */
+.scn-nocam .scn-box{display:none}.scn-nocam .scn-bot [data-x]{background:rgba(255,255,255,.16);color:#fff}.scn-nocam .scn-bot{margin-top:auto}.scn-nocam .scn-bot p{font-size:1.05rem;font-weight:600;line-height:1.4;margin-bottom:6px}
 </style>
 <script>
 /* ===== Scanner. Free and on the phone itself: zxing-wasm (MIT) in vendor/. No picture leaves the phone to be read. =====
@@ -421,13 +424,18 @@ async function scReadFile(file){try{const r=await scRead(file);if(r&&r.kind==='d
 function scScan({title,hint,kinds,ratio}){return new Promise(done=>{const el=document.createElement('div');el.className='scn';el.setAttribute('role','dialog');el.setAttribute('aria-label',title);
   el.innerHTML=`<video playsinline muted autoplay></video><div class="scn-top"><b>${h(title)}</b><span>${h(hint)}</span></div><div class="scn-box" style="--ar:${ratio||1.75}"><i></i></div><div class="scn-bot"><p aria-live="polite">Opening the camera…</p><div class="scn-row"><label class="btn ghost" style="cursor:pointer">Use a photo<input type="file" accept="image/*" hidden></label><button class="btn ghost" data-t hidden>Light</button><button class="btn" data-x>Close</button></div></div>`;
   document.body.appendChild(el);const v=el.querySelector('video'),msg=el.querySelector('p');let st=null,on=true,t0=Date.now();
+  /* data-k and data-st: which scanner and how far it got. The admin's live list shows it, so we can see where people stop */
+  el.dataset.k=kinds.includes('disc')?'scan disc':'scan ID';el.dataset.st='opening';const lab=el.querySelector('label');
+  const noCam=(t,why)=>{el.classList.add('scn-nocam');el.dataset.st=why;msg.textContent=t;lab.classList.remove('ghost');lab.firstChild.textContent='Take a photo'};
   const end=r=>{if(!on)return;on=false;st&&st.getTracks().forEach(t=>t.stop());el.remove();window.removeEventListener('popstate',back);done(r)},back=()=>end(null);window.addEventListener('popstate',back);
   const hit=r=>{if(!r)return false;if(r.kind==='licence'&&!kinds.includes('licence')){msg.textContent='That is a driver\'s licence. Scan the ID card or book.';return false}if(!kinds.includes(r.kind)){msg.textContent=r.kind==='disc'?'That is a licence disc, not an ID.':'That is an ID, not a licence disc.';return false}buzz([60]);end(r);return true};
   el.querySelector('[data-x]').onclick=()=>end(null);
-  el.querySelector('input').onchange=async e=>{const f=e.target.files[0];if(!f)return;msg.textContent='Reading the photo…';const r=await scReadFile(f);if(!hit(r)&&!r)msg.textContent='No barcode found in that photo. Move closer so the bars fill the picture.';e.target.value=''};
-  (async()=>{try{await scLib()}catch(e){msg.textContent='The scanner did not load. Check your connection, or close this and type it in.';return}
-    try{st=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});if(!on)return st.getTracks().forEach(t=>t.stop());v.srcObject=st;await v.play();msg.textContent='Hold still. Fill the box with the bars.'}
-    catch(e){msg.textContent=e.name==='NotAllowedError'?'Camera is blocked. Allow it in your browser, or use a photo.':'No camera found. Use a photo, or close this and type it in.';return}
+  el.querySelector('input').onchange=async e=>{const f=e.target.files[0];if(!f)return;msg.textContent='Reading the photo…';const r=await scReadFile(f);if(!hit(r)&&!r){el.dataset.st='photo unread';msg.textContent='No barcode found in that photo. Move closer so the bars fill the picture.'}e.target.value=''};
+  (async()=>{try{await scLib()}catch(e){el.dataset.st='not loaded';msg.textContent='The scanner did not load. Check your connection, or close this and type it in.';return}
+    /* some in-app browsers never answer the camera request at all, so do not wait for ever */
+    const slow=setTimeout(()=>{if(on&&!st)noCam('The camera is not opening in this browser. Take a photo of it instead.','slow camera')},7000);
+    try{st=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});clearTimeout(slow);if(!on)return st.getTracks().forEach(t=>t.stop());v.srcObject=st;await v.play();el.classList.remove('scn-nocam');el.dataset.st='camera on';msg.textContent='Hold still. Fill the box with the bars.'}
+    catch(e){clearTimeout(slow);const bl=e.name==='NotAllowedError';noCam(bl?'The camera is blocked in this browser. Take a photo of it instead.':'This browser cannot show the camera. Take a photo of it instead, or close this and type it in.',bl?'blocked':'no camera');return}
     const tr=st.getVideoTracks()[0];try{if(tr.getCapabilities&&tr.getCapabilities().torch){const b=el.querySelector('[data-t]');b.hidden=false;let l=false;b.onclick=()=>{l=!l;tr.applyConstraints({advanced:[{torch:l}]}).catch(()=>{})}}}catch(e){}
     const c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true});
     while(on){if(v.videoWidth){c.width=v.videoWidth;c.height=v.videoHeight;x.drawImage(v,0,0);let r=null;try{r=await scRead(x.getImageData(0,0,c.width,c.height));if(r&&r.kind==='disc')r.shot=c.toDataURL('image/jpeg',.86)}catch(e){}if(on&&hit(r))return;if(on&&Date.now()-t0>14000){t0=Date.now();msg.textContent='Still looking. Wipe the lens, use good light and move a little closer.'}}await new Promise(r=>setTimeout(r,160))}})()})}
@@ -1432,6 +1440,12 @@ function auBack(){try{if(me()){S.auTicks=null;if(SU.st===3&&Date.now()-SU.at<120
    arriving redraws the screen while the route is still the log in one. tests/signup.py showed the same after "Create account".
    Now the log in screen stays up, with a "One moment" note, until the app moves on.
    shortcut: the hold lets go after 8 seconds so a sign in that dies half way cannot freeze the screen; it then draws as before. */
+/* 30 Dec, owner: "no one is setting up their ID". The scanners work, but nothing showed where people stop. The live list now also
+   says which form or scanner a person has open (and whether the camera came on), so the last place they were seen is the exact spot. */
+if(typeof lvPage==='function'){const f=lvPage;lvPage=function(){let p=f.apply(this,arguments);try{const sc=document.querySelector('.scn'),m=document.querySelector('.overlay .modal');
+  const t=sc?sc.dataset.k+': '+sc.dataset.st:!m?'':m.querySelector('#pi-save')?'ID step':m.querySelector('#v-make')?'vehicle form':m.querySelector('#r-name')?'route form':/child|kind|ingane/i.test((m.querySelector('h3')||{}).textContent||'')?'child form':'';
+  if(t)p=(p+' > '+t).slice(0,40)}catch(e){}return p}}
+if(typeof lvPageName==='function'){const f=lvPageName;lvPageName=function(p){const a=String(p||'').split(' > ');return f.call(this,a[0])+(a[1]?', '+a[1]:'')}}
 let auN=0,auAt=0;
 const auBusy=f=>async function(){if(!auN++)auAt=Date.now();document.body.classList.add('au-wait');try{return await f.apply(this,arguments)}finally{if(!--auN)document.body.classList.remove('au-wait')}};
 /* 30 Dec 01:20, owner's own test sign up: a second tap on Create account while the first was still on its way was sent too, and the
