@@ -1291,6 +1291,22 @@ if(typeof legalDoc==='function'){const d=legalDoc('privacy');if(d&&!d._a2){const
 // shortcut: "seen" sits on the driver's own profile, so a driver could edit it. Move it to an admin only table if that ever happens.
 function vfNew(u){const v=u.verification||{};return u.role==='driver'&&v.status==='approved'&&Array.isArray(v.seen)?Object.keys(v.docs||{}).filter(k=>v.docs[k]&&!v.seen.includes(k)):[]}
 function vfTodo(x){const u=x.u;return !u.banned&&(u.role==='driver'?u.verification?.status==='pending'||vfNew(u).length>0:(u.idStatus||'pending')==='pending')}
+/* 1 Jan 2027, owner: "suspend, and if I click it again, delete or unsuspend". Suspend first, then Tools offers Unsuspend and Delete.
+   Delete asks one thing: block them for good, or let them sign up again (his own test accounts). Database side: admin_remove_account. */
+async function g2Suspend(id,on){try{await Store.patch('users',id,{suspended:on});await auditLog(on?'account.suspend':'account.restore',id,userName(id));toast(on?'Account suspended':'Account unsuspended');render();if(on)g2AccountTools(id)}catch(e){toast(e.message)}}
+function g2Remove(id){const u=Store.get('users',id);if(!u)return;modal(`<h3>Delete ${h(u.name||'this account')}?</h3><div class="g2-warn" style="margin-top:10px"><b>This cannot be undone.</b> The account and its login are removed, with its children, vehicles, routes, open requests and notifications.</div>
+  <button class="btn wide" id="g2-rm-block" style="margin-top:14px;background:var(--bad);border-color:var(--bad);color:#fff">Delete and block for good</button><div class="tiny muted" style="margin-top:4px">This email, cellphone and ID number can never sign up again.</div>
+  <button class="btn ghost wide" id="g2-rm-only" style="margin-top:12px">Delete only</button><div class="tiny muted" style="margin-top:4px">They can sign up again later. Use this for your own test accounts.</div>
+  <button class="btn ghost wide" style="margin-top:12px" onclick="closeModal()">Cancel</button>`,m=>{const run=async block=>{const bs=[...m.querySelectorAll('button')];bs.forEach(b=>b.disabled=true);try{
+    if(S.cloud&&sb){const {error}=await sb.rpc('admin_remove_account',{p_user:id,p_block:block});if(error)throw new Error(error.message);await cloudPull(true);if(S.data.users&&S.data.users[id])delete S.data.users[id]}
+    else{for(const k of kidsOf(id))await Store.del('kids',k.id);await Store.del('users',id);await auditLog('account.delete',id,'Was '+u.name+' ('+u.role+')'+(block?'; blocked':''))}
+    closeModal();toast(block?'Account deleted and blocked':'Account deleted');render()}catch(e){bs.forEach(b=>b.disabled=false);toast(e.message)}};
+  $('#g2-rm-block',m).onclick=()=>run(true);$('#g2-rm-only',m).onclick=()=>run(false)})}
+/* the Tools sheet itself is in the base page: add the two rows above "Delete / anonymise account" */
+{const f=g2AccountTools;g2AccountTools=function(id){const r=f.apply(this,arguments);try{const u=Store.get('users',id),list=[...document.querySelectorAll('.overlay .modal .list')].pop();if(u&&list&&u.role!=='admin'&&!u.anonymised){
+  const row=(l,s,fn,danger)=>`<div class="item" style="cursor:pointer" onclick="${fn}"><div class="grow"><b class="small" ${danger?'style="color:var(--bad)"':''}>${l}</b><div class="tiny muted">${s}</div></div>›</div>`;
+  const html=row(u.suspended?'Unsuspend account':'Suspend account',u.suspended?'They can log in again.':'They cannot log in until you unsuspend. Nothing is deleted.',`closeModal();g2Suspend('${h(id)}',${!u.suspended})`)+(u.suspended?row('Delete account for good','Removes the account and its login. You choose if they may come back.',`closeModal();g2Remove('${h(id)}')`,true):'');
+  const before=[...list.children].find(c=>/anonymise/i.test(c.textContent));before?before.insertAdjacentHTML('beforebegin',html):list.insertAdjacentHTML('beforeend',html)}}catch(e){console.warn('tools',e)}return r}}
 </script><style>:root[data-theme=dark] .leaflet-tile-pane img.leaflet-tile{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)}@media (prefers-color-scheme:dark){:root:not([data-theme]) .leaflet-tile-pane img.leaflet-tile{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)}}</style>
 <script>
 /* ===== 28 Dec 23:20 owner: "You broke the map". CARTO's free picture tiles began answering every request with an
