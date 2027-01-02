@@ -1173,7 +1173,7 @@ termsGate=lg4Gate;lg10Gate=lg4Gate;lg2Gate=lg4Gate;
 .rg-dates input{display:block;width:100%;margin-top:4px;min-height:44px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);color:var(--fg);font:inherit;padding:8px 10px}
 .g2-src.rg-days>div{cursor:pointer}.g2-src.rg-days b{min-width:84px;white-space:nowrap}.g2-src.rg-days span{min-width:92px}
 .a2-warn{color:#b91c1c;font-weight:700}.a2-today b{font-size:.95rem}.a2-today span{display:block;margin-top:2px}
-.a2-acc{margin-bottom:10px;padding:14px}.a2-acc .row{gap:8px}.a2-acc h4{font-size:1rem;margin:0}.a2-acc .a2-act{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.a2-acc .a2-act .btn{flex:1;min-width:92px;justify-content:center;text-align:center}
+.a2-acc{margin-bottom:10px;padding:14px}.a2-dots{background:none;border:0;color:inherit;font-size:1.35rem;line-height:1;min-width:40px;min-height:40px;margin:-8px -10px -8px 0;border-radius:50%;cursor:pointer}.a2-acc .row{gap:8px}.a2-acc h4{font-size:1rem;margin:0}.a2-acc .a2-act{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.a2-acc .a2-act .btn{flex:1;min-width:92px;justify-content:center;text-align:center}
 </style>
 <script>
 /* ===== 28 Dec owner: "the live people... it's not detailed enough, or like, what if I'm those 23 live people... say like the
@@ -1288,10 +1288,10 @@ function a2Accounts(){const q=(S.filters.aq||'').toLowerCase(),role=S.filters.ar
     const what=par?(kidsOf(u.id).map(k=>h(k.name)).join(', ')||'No children added yet'):(Store.all('vehicles').filter(v=>v.driverId===u.id).map(v=>h((v.make||'')+' '+(v.model||''))).join(', ')||'No vehicle added yet');
     const use=par?(bk.length?bk.length+' booking'+(bk.length>1?'s':''):'Not booked yet'):bk.length+' passenger'+(bk.length===1?'':'s')+' on '+rt+' route'+(rt===1?'':'s');
     const src=g2Source(u),ph=String(u.phone||'').replace(/\D/g,'').replace(/^0/,'27'),id=h(u.id);
-    return `<div class="card a2-acc"><div class="row between"><h4>${h(u.name||'No name')}</h4><span class="row"><span class="pill">${h(u.role)}</span>${st}</span></div>
+    return `<div class="card a2-acc"><div class="row between"><h4>${h(u.name||'No name')}</h4><span class="row"><span class="pill">${h(u.role)}</span>${st}${a2Danger(u)?`<button class="a2-dots" aria-label="More for ${h(u.name||'this account')}" onclick="a2More('${id}')">&#8942;</button>`:''}</span></div>
      <div class="tiny muted" style="margin-top:4px">${h(u.email||'')}${u.phone?' · '+h(u.phone):''}</div>
      <div class="small" style="margin-top:8px">${what}</div><div class="tiny muted">${use} · paid ${money(paidAllTime(u.id))} so far · joined ${u.createdAt?new Date(u.createdAt).toLocaleDateString('en-ZA',{day:'numeric',month:'short'}):'?'}${src?' · from '+h(src):''}</div>
-     <div class="a2-act"><button class="btn sm" onclick="viewAccount('${id}')">View</button><button class="btn sm ghost" onclick="g2AccountTools('${id}')">Tools</button>${ph.length>=11?`<a class="btn sm ghost" href="https://wa.me/${ph}" target="_blank" rel="noopener">WhatsApp</a>`:''}${a2Danger(u)}</div></div>`}).join('')}
+     <div class="a2-act"><button class="btn sm" onclick="viewAccount('${id}')">View</button><button class="btn sm ghost" onclick="g2AccountTools('${id}')">Tools</button>${ph.length>=11?`<a class="btn sm ghost" href="https://wa.me/${ph}" target="_blank" rel="noopener">WhatsApp</a>`:''}</div></div>`}).join('')}
 {const f=VIEWS['a-accounts'];VIEWS['a-accounts']=function(){const html=f.apply(this,arguments);try{if(!S.admin||innerWidth>=760)return html;const i=html.indexOf('<div class="tw"><table>'),j=html.indexOf('</table></div>',i);return i<0||j<0?html:html.slice(0,i)+a2Accounts()+html.slice(j+14)}catch(e){console.warn('accounts cards',e);return html}}}
 /* ---- a refresh used to throw the owner back to Admin in the middle of testing as a parent or driver ---- */
 {const f=render;render=function(){const r=f.apply(this,arguments);try{if(S.admin&&me()){if(!A2.restored){const v=A2.view0;if(!S.adminApp&&!/^a-/.test(S.route))return r;A2.restored=true;
@@ -1342,6 +1342,7 @@ try{lg10Patch('promotions',[{end:L=>`
 /* 2 Jan 2027, owner on his phone: "I can't suspend people and delete them", and "when I click view I get their full profile and
    can even see which document they have been verified on". Suspend and Delete are now buttons on the card and in the profile,
    not only inside Tools. View is one full profile sheet. */
+function a2More(id){const u=Store.get('users',id);if(!u)return;modal(`<h3>${h(u.name||'No name')}</h3><p class="tiny muted" style="margin:4px 0 14px">${u.suspended?'This account is suspended.':'Suspending stops this account from using Enivel until you unsuspend it.'}</p><div style="display:flex;gap:8px;flex-wrap:wrap">${a2Danger(u)}<button class="btn sm ghost" onclick="closeModal()">Cancel</button></div>`)}
 function a2Danger(u){if(!u||u.role==='admin'||u.anonymised)return '';const id=h(u.id);return u.suspended?`<button class="btn sm ghost" onclick="closeModal();g2Suspend('${id}',false)">Unsuspend</button><button class="btn sm bad" onclick="closeModal();g2Remove('${id}')">Delete</button>`:`<button class="btn sm ghost" style="color:var(--bad)" onclick="closeModal();g2Suspend('${id}',true)">Suspend</button>`}
 function a2DocState(u,k){const v=u.verification||{},has=!!(v.docs&&v.docs[k]);if(!has)return ['Not sent',''];if(v.status==='approved')return Array.isArray(v.seen)?(v.seen.includes(k)?['Checked by you','live']:['New, not checked yet','warn']):['On file when approved','live'];if(v.status==='pending')return ['Waiting for you','warn'];if(v.status==='rejected')return ['Sent back','bad'];return ['Saved, not sent in yet','']}
 viewAccount=function(id){const u=Store.get('users',id);if(!u)return;const par=u.role==='parent',drv=u.role==='driver',v=u.verification||{};
