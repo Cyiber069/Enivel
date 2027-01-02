@@ -1522,6 +1522,34 @@ document.addEventListener('click',e=>{if(!S.preview)return;const a=e.target.clos
    The parent home showed a drawing until both home and school were set. It is a real map from the start now. The map code already
    centres on the one known place, or on Johannesburg when nothing is known. ===== */
 {const f=sceneSVG;sceneSVG=function(){const t=f.apply(this,arguments);try{const j=journey();if(j.pickupGeo&&j.dropoffGeo)return t;const r=t.replace(/<div class="scene">[\s\S]*?<\/svg>\s*<\/div>/,'<div data-mount="rmap" data-mode="home"></div>');return r}catch(e){return t}}}
+</script><script>
+/* ===== the waiting list, live for drivers (2 Jan 2027, owner) =====
+   Drivers see which schools have parents waiting: school, area and counts, never a name or a number (rpc school_waitlist_open).
+   When a verified driver has an active route to a school, the server marks those parents as matched (supabase/r10-waitlive.sql):
+   they leave this list, a parent with an Enivel account gets a notice, and the admin's Waitlist shows who to WhatsApp. */
+const WLV={data:null,at:0,busy:false};
+async function wlvFetch(force){if(WLV.busy||(!force&&Date.now()-WLV.at<30000)||!S.cloud||typeof sb==='undefined'||!sb)return;WLV.busy=true;
+  try{const{data,error}=await sb.rpc('school_waitlist_open');WLV.at=Date.now();if(!error&&Array.isArray(data)){const ch=JSON.stringify(data)!==JSON.stringify(WLV.data);WLV.data=data;if(ch&&S.route==='d-home')render()}}catch(e){console.warn('waiting list',e)}finally{WLV.busy=false}}
+function wlvCard(u){const d=WLV.data;if(!Array.isArray(d)||!d.length)return '';const tot=d.reduce((s,x)=>s+(+x.parents||0),0),pl=(n,w)=>n+' '+w+(n===1?'':w==='child'?'ren':'s');
+  return `<div class="card" id="wlv-card" style="margin-bottom:12px"><div class="row between"><b>Parents waiting for a driver</b><span class="pill live tiny">${pl(tot,'parent')}</span></div>
+    <p class="tiny muted" style="margin:2px 0 6px">${isVerified(u)?'Add a route to one of these schools and the parents are told straight away.':'Get verified and add a route to one of these schools. The parents are told as soon as you are approved.'}</p>
+    ${d.slice(0,6).map(x=>`<div class="row between" style="padding:7px 0;border-top:1px dashed var(--line);gap:10px"><span class="small" style="min-width:0">${h(x.school)}${x.area?`<br><span class="tiny muted">${h(x.area)}</span>`:''}</span><b class="small" style="flex:none;text-align:right">${pl(+x.parents||0,'parent')}<br><span class="tiny muted" style="font-weight:400">${pl(+x.kids||0,'child')}</span></b></div>`).join('')}
+    ${d.length>6?`<p class="tiny muted" style="margin-top:6px">And ${d.length-6} more school${d.length-6===1?'':'s'}.</p>`:''}
+    <button class="btn sm" style="margin-top:10px" onclick="go('d-routes');setTimeout(()=>{try{addRoute()}catch(e){}},350)">Add a route</button></div>`}
+{const f=VIEWS['d-home'];VIEWS['d-home']=function(){const t=f.apply(this,arguments);const u=me();if(!u||u.role!=='driver'||S.admin)return t;wlvFetch();const c=wlvCard(u);if(!c)return t;
+  return t.includes('class="hdr')?t.replace(/(<div class="hdr[\s\S]*?<\/div>\s*<\/div>|<div class="hdr[^>]*>[\s\S]*?<\/div>)/,m=>m+c):c+t}}
+/* live: look again every 45 seconds while the driver is on Home, and right after a route is saved */
+setInterval(()=>{const u=me();if(u&&u.role==='driver'&&!S.admin&&S.route==='d-home'&&!document.hidden)wlvFetch(true)},45000);
+{const f=Store.put;Store.put=async function(coll){const r=await f.apply(this,arguments);if(coll==='routes'&&me()?.role==='driver')setTimeout(()=>wlvFetch(true),1500);return r}}
+/* admin: people whose school now has a driver are shown first, with the good news ready to send */
+if(VIEWS['a-waitlist']&&typeof L2W!=='undefined')VIEWS['a-waitlist']=adminGate(()=>{if(!L2W.data&&!L2W.err)setTimeout(l2WlFetch,0);const d=L2W.data;
+  const head=pageHead('Waitlist','Parents waiting for a driver, by school',`<button class="btn sm ghost" onclick="L2W.data=null;l2WlFetch()">Refresh</button>`);
+  if(L2W.err==='setup')return head+'<div class="card"><p class="small">Run the latest database script to switch on the waitlist (it should say “Enivel coverage, waitlist and Check a driver ready”).</p></div>';
+  if(!d)return head+'<div class="card"><p class="small muted">Loading…</p></div>';
+  const wa=r=>`https://wa.me/27${String(r.phone).replace(/^0/,'')}?text=${encodeURIComponent(r.matched?`Hi ${r.name}, it's Enivel. Good news: a verified driver now goes to ${r.school}. See the route and book a seat here: ${location.origin}/?school=${encodeURIComponent(r.school)}`:`Hi ${r.name}, this is Enivel. You joined our waitlist for school transport to ${r.school}.`)}`;
+  const tell=d.rows.filter(r=>r.matched&&!r.contacted).length;
+  return head+(tell?`<div class="notice" id="wlv-tell" style="margin-bottom:12px"><b>${tell} parent${tell>1?'s':''} to tell:</b> a driver now goes to their school. Tap WhatsApp next to each name below.</div>`:'')+`<div class="card"><h3>Where to recruit drivers</h3>${d.bySchool.length?`<div class="lv-rows" style="margin-top:8px">${d.bySchool.slice(0,30).map(s=>`<span>${h(s.school)}</span><b>${s.n} parent${s.n>1?'s':''} · ${s.kids} child${s.kids>1?'ren':''}</b>`).join('')}</div><p class="tiny muted" style="margin-top:8px">Drivers see this list on their Home screen, without names or numbers.</p>`:'<p class="small muted">Nobody is waiting for a driver right now.</p>'}</div>
+   <div class="card" style="margin-top:12px"><h3>Latest</h3>${d.rows.length?`<div class="list">${d.rows.map(r=>`<div class="row between" style="padding:8px 0;border-bottom:1px solid var(--line);gap:8px"><div style="min-width:0"><b>${h(r.name)}</b> <span class="tiny muted">${h(r.phone)}</span><div class="tiny muted">${h(r.school)}${r.area?' · '+h(r.area):''} · ${r.kids} child${r.kids>1?'ren':''}${r.matched?' · <span class="l2-ok">driver found</span>':''}${r.contacted?' · <span class="l2-ok">'+(r.matched?'told':'contacted')+'</span>':''}</div></div><div class="row" style="gap:6px;flex:none"><a class="btn sm${r.matched&&!r.contacted?'':' ghost'}" href="${h(wa(r))}" target="_blank" rel="noopener" onclick="l2WlMark(${+r.id},true,false)">${r.matched&&!r.contacted?'Tell them':'WhatsApp'}</a><button class="btn sm ghost" aria-label="Remove" onclick="l2WlMark(${+r.id},false,true)">✕</button></div></div>`).join('')}</div>`:'<p class="small muted">No sign-ups yet.</p>'}</div>`});
 </script><style>
 .fu-card{border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}.fu-card.hot{border-color:var(--warn)}.fu-card.bad{border-color:var(--bad)}
 .fu-row{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px dashed var(--line)}.fu-row:first-of-type{border-top:0}
