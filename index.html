@@ -296,7 +296,9 @@ const r=render;render=function(){const o=r.apply(this,arguments);try{const u=me(
 const p=stPushCard;stPushCard=function(){const u=me();return u&&isVerified(u)?p.apply(this,arguments):''}}
 trAuto=function(){try{const u=me();if(!TR.auto||TR.cur||!u||S.admin||S.adminApp||!['driver','parent'].includes(u.role))return;if(u.tours&&u.tours.first||ls.get('enivel_tour_'+u.id))return;
   if(!u.createdAt||Date.now()-u.createdAt>2*864e5||document.querySelector('.overlay,.wl,.st-go'))return;
-  Store.patch('users',u.id,{tours:{...(u.tours||{}),first:Date.now()}});ls.set('enivel_tour_'+u.id,1);if(u.role==='driver'&&S.route==='d-verify')go('d-home');setTimeout(()=>trStart(u.role==='driver'?'driverRoute':'parentKid'),500)}catch(e){}};
+  /* 2 Jan: papers first. A new driver is taken to the documents once, the vehicle and route guide waits until they are in and he leaves that screen. */
+  if(u.role==='driver'){const sent=isVerified(u)||u.verification?.status==='pending',on=S.route==='d-verify'||S.route==='d-docs';if(!sent&&!on&&S.route==='d-home'&&!ls.get('enivel_papers_'+u.id)){ls.set('enivel_papers_'+u.id,1);go('d-verify')}if(!sent||on)return}
+  Store.patch('users',u.id,{tours:{...(u.tours||{}),first:Date.now()}});ls.set('enivel_tour_'+u.id,1);setTimeout(()=>trStart(u.role==='driver'?'driverRoute':'parentKid'),500)}catch(e){}};
 /* guide: sits inside the open form, and goes on to the documents after the first route */
 {const f=trLoop;trLoop=function(){const r=f.apply(this,arguments);try{const s=TR.cur&&TOURS[TR.cur].steps[TR.i],m=document.querySelector('.overlay .modal'),c=document.querySelector('.tr-card');if(s&&s.modal&&m&&c&&c.parentElement!==m){const h3=m.querySelector('h3');h3&&h3.parentElement===m?h3.after(c):m.prepend(c)}}catch(e){}return r};
 /* 29 Dec night: the route tutorial card stayed on top of the documents screen and covered "Submit for review", so a new driver
@@ -305,7 +307,7 @@ trAuto=function(){try{const u=me();if(!TR.auto||TR.cur||!u||S.admin||S.adminApp|
 const D=TOURS.driverRoute.steps;
 D[2].text.en='Fill in your vehicle and add the 5 photos. No photos with you? Tap outside this form and come back later, what you typed stays. The seats fill in by themselves. Then tap <b>Save vehicle</b>.';
 D[5].text.en='Pick your <b>area</b> and the <b>school</b> from the list as you type, so the map knows where. Check the times, set your <b>price per month</b>, then tap <b>Save route</b>.';
-const L=D[D.length-1];L.text.en='Your route is saved. Parents can see it once we have checked your documents, so send those next. Each photo saves by itself, so you can stop and carry on later.';
+const L=D[D.length-1];{const t={...L.text};Object.defineProperty(L,'text',{get:()=>{const u=me(),sent=u&&(isVerified(u)||u.verification?.status==='pending');return {...t,en:!sent?'Your route is saved. Parents can see it once we have checked your documents, so send those next. Each photo saves by itself, so you can stop and carry on later.':isVerified(u)?'Your route is saved. Parents can find it now.':'Your route is saved. We are checking your documents. Once you are approved, parents can find it.'}}})}
 const g=trFinish;trFinish=function(){const k=TR.cur;const o=g.apply(this,arguments);if(k==='driverRoute'&&!isVerified(me())&&me()?.verification?.status!=='pending')go('d-verify');if(k==='parentKid'&&stPlaced())go('p-find');return o};
 const stPlaced=()=>{const j=journey();return !!(j.pickupGeo&&j.dropoffGeo)};
 TOURS.parentKid.steps[1].text.en="Type your child's name, age and school. Pick the school and your address from the list, then tap <b>Save</b>.";
