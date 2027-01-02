@@ -1523,6 +1523,214 @@ document.addEventListener('click',e=>{if(!S.preview)return;const a=e.target.clos
    centres on the one known place, or on Johannesburg when nothing is known. ===== */
 {const f=sceneSVG;sceneSVG=function(){const t=f.apply(this,arguments);try{const j=journey();if(j.pickupGeo&&j.dropoffGeo)return t;const r=t.replace(/<div class="scene">[\s\S]*?<\/svg>\s*<\/div>/,'<div data-mount="rmap" data-mode="home"></div>');return r}catch(e){return t}}}
 </script><style>
+.fu-card{border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}.fu-card.hot{border-color:var(--warn)}.fu-card.bad{border-color:var(--bad)}
+.fu-row{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px dashed var(--line)}.fu-row:first-of-type{border-top:0}
+.fu-big{font:700 2.2rem var(--display,system-ui,sans-serif);letter-spacing:-.02em;margin:6px 0 2px}
+.fu-pop{text-align:center}.fu-pop .fee{text-align:left;margin:12px 0}.fu-day{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-top:12px}.fu-day select{max-width:120px}
+</style>
+<script>
+/* ===== Fuel Up: parents pay the driver directly, the driver pays Enivel's fee (2 Jan 2027, owner's decision) =====
+   Switched on with settings/config payMode 'direct'. Off: nothing here runs and parents pay through PayFast as before.
+   Enivel never holds the parents' money in this mode.
+   Ledger lines, all written by the person named in "from":
+     direct      parent -> driver   "I paid the driver R800 for this seat this month"
+     direct_ok   driver -> parent   "Received"            (ref = the direct line)
+     direct_no   driver -> parent   "Not received"        (ref = the direct line; the latest answer wins)
+     fuel_paid   driver -> enivel   written by the server only, when PayFast confirms the driver's Fuel Up payment
+   The driver's bill is worked out from those lines, the same way here and in supabase/r10-fuel.sql (_fuel_bill). Keep the two in step. */
+const FU_GRACE=7*864e5,FU_AUTO=3*864e5,FU_MIN=5;
+const fuR=x=>Math.round(x*100)/100;
+function fuOn(){try{return (Store.get('settings','config')||{}).payMode==='direct'}catch(e){return false}}
+function fuParent(){const u=me();return fuOn()&&!!u&&u.role==='parent'&&!S.admin&&!S.viewAs&&!(typeof fmMember==='function'&&fmMember())}
+function fuDriver(){const u=me();return fuOn()&&!!u&&u.role==='driver'&&!S.admin&&!S.viewAs}
+function fuTx(){return Store.all('transactions')}
+function fuClaims(f){return fuTx().filter(t=>t.type==='direct'&&(!f||f(t)))}
+function fuAns(c){return fuTx().filter(t=>(t.type==='direct_ok'||t.type==='direct_no')&&t.ref===c.id).sort((a,b)=>b.ts-a.ts)[0]}
+/* ok: driver said Received. no: driver said Not received. auto: 3 days without an answer counts as received. wait: still inside the 3 days */
+function fuState(c){const a=fuAns(c);return a?(a.type==='direct_ok'?'ok':'no'):(Date.now()-c.ts>FU_AUTO?'auto':'wait')}
+function fuCountAt(c){const a=fuAns(c);return a&&a.type==='direct_ok'?a.ts:c.ts+FU_AUTO}
+function fuSeatFee(p){const pr=pricing();return +p>0?fuR(p*pr.feeRate+pr.feeFixed):0}
+function fuFirst(n){return String(n||'').trim().split(/\s+/)[0]||'Driver'}
+function fuDate(ts){return new Date(ts).toLocaleDateString('en-ZA',{weekday:'short',day:'numeric',month:'short'})}
+function fuNth(d){return d+(d%10===1&&d!==11?'st':d%10===2&&d!==12?'nd':d%10===3&&d!==13?'rd':'th')}
+
+/* a seat counts as paid for the month once the parent has said so, unless the driver says it never arrived */
+{const f=bookingPaidFor;bookingPaidFor=function(b,m){return f.apply(this,arguments)||fuClaims(t=>t.bookingId===b.id&&t.month===m).some(c=>fuState(c)!=='no')}}
+/* parents pay no Enivel fee in this mode */
+{const f=feeFor;feeFor=function(){return fuOn()?0:f.apply(this,arguments)}}
+
+/* ---------- the driver's bill ---------- */
+function fuBill(id){const u=Store.get('users',id),pr=pricing(),mine=new Map(Store.all('bookings').filter(b=>b.driverId===id).map(b=>[b.id,b.parentId]));
+  /* only a payment from the parent who holds that seat counts */
+  const seats=fuClaims(t=>t.to===id&&mine.get(t.bookingId)===t.from&&['ok','auto'].includes(fuState(t))).sort((a,b)=>a.ts-b.ts).map(c=>({c,fee:fuSeatFee(c.amount),at:fuCountAt(c)}));
+  const months=[...new Set(seats.map(x=>x.c.month))],seatFees=fuR(seats.reduce((s,x)=>s+x.fee,0)),monthly=fuR(months.length*pr.driverFee);
+  const bonus=seats.length&&isVerified(u)?Math.min(typeof vbAmount==='function'?vbAmount():100,fuR(seatFees+monthly)):0;
+  const pays=fuTx().filter(t=>t.type==='fuel_paid'&&t.from===id),paid=fuR(pays.reduce((s,t)=>s+(+t.amount||0),0)),owed=Math.max(0,fuR(seatFees+monthly-bonus-paid));
+  const lastPay=Math.max(0,...pays.map(t=>t.ts||0)),fresh=seats.filter(x=>x.at>lastPay).map(x=>x.at);
+  /* the free week starts when the oldest unpaid fee was added */
+  const since=owed>=FU_MIN?(fresh.length?Math.min(...fresh):lastPay||Date.now()):0,dueBy=since?since+FU_GRACE:0;
+  return {seats,months,seatFees,monthly,bonus,paid,owed,dueBy,late:!!dueBy&&Date.now()>dueBy,daysLeft:dueBy?Math.max(0,Math.ceil((dueBy-Date.now())/864e5)):0}}
+function fuHold(id){return fuOn()&&fuBill(id).late}
+/* held drivers: hidden from new parents through the route flag, the same road the documents hold uses.
+   shortcut: the flag is set by the driver's own app and by the admin's app, not by the server; add a server job when there are real bills. */
+let fuBusy=false;
+async function fuSync(id){if(fuBusy||!fuOn())return;const hold=fuBill(id).late,rs=Store.all('routes').filter(r=>r.driverId===id&&!!r.fuelHold!==hold);if(!rs.length)return;fuBusy=true;
+  try{for(const r of rs)await Store.patch('routes',r.id,{fuelHold:hold||null})}catch(e){console.warn('fuel hold',e)}finally{fuBusy=false}}
+if(typeof docsRouteHeld==='function'){const f=docsRouteHeld;docsRouteHeld=function(r){const out=f.apply(this,arguments)||[];if(r&&r.fuelHold&&fuOn())out.push('Fuel Up not paid');return out}}
+/* no trip while held. shortcut: checked in the app only, the server does not refuse the trip yet */
+{const f=startTrip;startTrip=async function(id){const rt=routeOf(id);if(fuDriver()&&rt&&rt.driverId===me().id&&fuHold(me().id)){fuSheet(true);throw new Error('documents')}return f.apply(this,arguments)}}
+
+/* ---------- parents ---------- */
+function fuDue(u,m=monthKey()){const now=Date.now();return Store.all('bookings').filter(b=>b.parentId===u.id&&(b.once
+  ?!['cancelled','done'].includes(b.status)&&!fuClaims(t=>t.bookingId===b.id).some(c=>fuState(c)!=='no')&&!fuTx().some(t=>t.bookingId===b.id&&t.type==='trip')
+  :(b.status==='active'&&!bookingPaidFor(b,m))||(b.status==='reserved'&&(+b.reservedUntil||0)>now)))}
+function fuDay(u){const b=Store.all('bookings').find(b=>b.parentId===u.id&&!b.once&&b.payDay&&['active','reserved'].includes(b.status));return b?+b.payDay:0}
+async function fuBank(id){const d=Store.get('users',id);if(d&&typeof poOf==='function'&&poOf(d))return poOf(d);
+  if(S.cloud&&typeof sb!=='undefined'&&sb)try{const{data,error}=await sb.rpc('driver_payto',{p_driver:id});if(!error&&data&&data.number)return data}catch(e){console.warn('bank details',e)}return null}
+function fuBankBox(p,amount,ref){const row=(k,v,l,mono)=>`<span class="k">${k}</span><span class="v${mono?' mono':''}">${h(v)}</span>${l?p2CopyBtn(v,l):'<span></span>'}`;
+  return `<div class="p2-bank">${row('Bank',p.bank+(p.type?' · '+p.type:''))}${row('Holder',p.holder,'Account holder')}${row('Account',p.number,'Account number',1)}${p.branch?row('Branch',p.branch,'Branch code',1):''}${row('Amount',money(amount))}${row('Reference',ref,'Reference',1)}</div>`}
+async function fuPaySheet(newDay){const u=me();if(!u)return;const due=fuDue(u);if(!due.length)return toast('Nothing to pay right now');
+  const g={};due.forEach(b=>(g[b.driverId]=g[b.driverId]||[]).push(b));const bank={};for(const id in g)bank[id]=await fuBank(id);
+  const day=newDay||fuDay(u)||Math.min(28,new Date().getDate());
+  const cards=Object.keys(g).map(id=>{const bs=g[id],tot=fuR(bs.reduce((s,b)=>s+(+b.price||0),0)),nm=userName(id),kids=bs.map(b=>Store.get('kids',b.kidId)?.name||'Child');
+    const no=bs.some(b=>fuClaims(t=>t.bookingId===b.id&&t.month===monthKey()).some(c=>fuState(c)==='no'));
+    return `<div class="fu-card"><div class="row between"><b>${h(nm)}</b><b>${money(tot)}</b></div>${bs.map(b=>`<div class="tiny muted">${h(Store.get('kids',b.kidId)?.name||'Child')} · ${money(b.price)}${b.once?' · once-off trip':b.status==='reserved'?' · seat held':''}</div>`).join('')}
+      ${no?`<p class="small" style="color:var(--bad);margin:8px 0 0"><b>${h(fuFirst(nm))} says the last payment did not arrive.</b> Check your bank app, then pay or talk to them.</p>`:''}
+      ${bank[id]?fuBankBox(bank[id],tot,('ENIVEL '+fuFirst(kids[0])).toUpperCase().slice(0,20))+`<button class="btn wide fu-paid" style="margin-top:10px" onclick="fuClaim('${h(id)}',this,${day})">I paid ${money(tot)} to ${h(fuFirst(nm))}</button>`
+        :`<p class="small" style="margin:8px 0 0"><b>${h(fuFirst(nm))} has not added bank details yet.</b> We have asked them. You will get a message as soon as you can pay.</p>`}</div>`}).join('');
+  for(const id in g)if(!bank[id]&&!S['fuAsked'+id]){S['fuAsked'+id]=1;notify(id,`A parent is ready to pay you. Add your bank account in Earnings & fees so they can.`,'pay','d-billing')}
+  modal(`<h3>Pay your driver</h3><p class="small muted" style="margin:4px 0 12px">You pay the driver straight from your bank app. Enivel takes nothing from you.${due.some(b=>b.status==='reserved')?' Held seats are kept for 48 hours. Paying confirms them.':''}</p>${cards}
+    <div class="fu-day"><span class="small"><b>Your pay day</b><br><span class="tiny muted">We remind you on this day every month.</span></span><select id="fu-day" onchange="fuSetDay(+this.value)">${Array.from({length:28},(_,i)=>`<option value="${i+1}"${i+1===day?' selected':''}>${fuNth(i+1)}</option>`).join('')}</select></div>`)}
+async function fuClaim(id,b,day){const u=me(),bs=fuDue(u).filter(x=>x.driverId===id);if(!bs.length)return closeModal();const tot=fuR(bs.reduce((s,x)=>s+(+x.price||0),0));
+  if(!b.dataset.sure){const t=b.textContent;b.dataset.sure=1;b.textContent='Tap again: yes, I paid '+money(tot);setTimeout(()=>{if(b.isConnected&&!b.disabled){delete b.dataset.sure;b.textContent=t}},5000);return}
+  b.disabled=true;const now=Date.now(),m=monthKey(),kids=[];
+  try{for(const x of bs){const k=Store.get('kids',x.kidId)?.name||'Child';kids.push(k);
+      await pushTx({type:'direct',amount:+x.price||0,from:u.id,to:id,bookingId:x.id,kidId:x.kidId,month:m,note:'Paid '+fuFirst(userName(id))+' directly for '+k});
+      await Store.patch('bookings',x.id,{payDay:x.payDay||day,...(x.status==='reserved'?{status:'active',startedAt:now,confirmedAt:now,reservedUntil:null,reservedAt:null}:{})})}
+    await notify(id,`${u.name||'A parent'} says they paid you ${money(tot)} for ${kids.join(' and ')}. Check your bank, then tap Received in Enivel.`,'pay','d-home');
+    closeModal();toast('Thank you. '+fuFirst(userName(id))+' has been told.');try{confetti()}catch(e){}render();if(fuDue(u).length)setTimeout(()=>fuPaySheet(day),600)}
+  catch(e){b.disabled=false;delete b.dataset.sure;toast('Not saved: '+(e.message||'check your connection'))}}
+/* the pay day. Picking a day that has already passed this month, or moving it while this month is due, means this month is paid now */
+async function fuSetDay(d){const u=me(),cur=fuDay(u),today=new Date().getDate(),owing=fuDue(u).filter(b=>!b.once&&b.status==='active');d=Math.max(1,Math.min(28,d|0));if(d===cur)return;
+  const set=async()=>{for(const b of Store.all('bookings').filter(b=>b.parentId===u.id&&!b.once&&['active','reserved'].includes(b.status)))await Store.patch('bookings',b.id,{payDay:d});toast('Your pay day is now the '+fuNth(d))};
+  if(owing.length&&(d<today||(cur&&cur<=today))){const tot=fuR(owing.reduce((s,b)=>s+(+b.price||0),0));closeModal();
+    return modal(`<h3>This month is due now</h3><p class="small" style="margin:8px 0 14px">${d<today?'The '+fuNth(d)+' has already passed this month':'This month\'s payment is already due'}, so ${money(tot)} must be paid <b>right now</b>. After that your pay day changes to the ${fuNth(d)}.</p>
+      <button class="btn wide" id="fu-daynow" onclick="fuMoveDay(${d})">Pay ${money(tot)} now and change the day</button><button class="btn wide ghost" style="margin-top:8px" onclick="closeModal();fuPaySheet()">Keep the ${cur?fuNth(cur):'day I had'}</button>`)}
+  await set();render()}
+async function fuMoveDay(d){const u=me();for(const b of Store.all('bookings').filter(b=>b.parentId===u.id&&!b.once&&['active','reserved'].includes(b.status)))await Store.patch('bookings',b.id,{payDay:d});closeModal();fuPaySheet(d)}
+function fuParentCard(u){const due=fuDue(u);if(!due.length)return '';const tot=fuR(due.reduce((s,b)=>s+(+b.price||0),0)),day=fuDay(u),today=new Date().getDate(),held=due.some(b=>b.status==='reserved'),late=!held&&day&&today>day,now=held||!day||today>=day;
+  const when=held?'Pay within 48 hours to keep the seat':late?'Late. It was due on the '+fuNth(day):now?'Due today':'Due on the '+fuNth(day);
+  return `<div class="fu-card ${late?'bad':now?'hot':''}" id="fu-pcard"><div class="row between"><div><div class="eyebrow">Pay your driver</div><div style="font-weight:700;font-size:1.2rem">${money(tot)}</div><div class="tiny muted">${when}</div></div><button class="btn sm" onclick="fuPaySheet()">Pay</button></div></div>`}
+{const f=payMonth;payMonth=function(){if(fuParent())return fuPaySheet();return f.apply(this,arguments)}}
+{const f=payModal;payModal=function(total,done){if(fuParent())return (async()=>{try{const n=await ppHoldRun(done);try{closeModal()}catch(e){}if(n){toast('Seat held for 48 hours. Pay your driver to confirm.');setTimeout(()=>fuPaySheet(),350)}else toast('Nothing new to pay')}catch(e){toast(e.message||'Could not book')}})();return f.apply(this,arguments)}}
+if(typeof g2ReserveConfirm==='function'){const f=g2ReserveConfirm;g2ReserveConfirm=function(){if(fuParent())return fuPaySheet();return f.apply(this,arguments)}}
+{const f=VIEWS['p-home'];VIEWS['p-home']=function(){const t=f.apply(this,arguments);if(!fuParent())return t;const c=fuParentCard(me());if(!c)return t;const i=t.indexOf('</div>',t.indexOf('class="hdr'));return t.includes('class="hdr')&&i>0?t.replace(/(<div class="hdr[\s\S]*?<\/div>\s*<\/div>|<div class="hdr[^>]*>[\s\S]*?<\/div>)/,m=>m+c):c+t}}
+{const f=VIEWS['p-pay'];VIEWS['p-pay']=function(){const t=f.apply(this,arguments);if(!fuParent())return t;const u=me(),bs=Store.all('bookings').filter(b=>b.parentId===u.id&&!b.once&&['active','reserved'].includes(b.status)),due=fuDue(u),day=fuDay(u),hi=t.indexOf('<h3>History</h3>'),i=hi<0?-1:t.lastIndexOf('<div class="card">',hi);
+  const card=`<div class="card"><h3>${new Date().toLocaleDateString('en-ZA',{month:'long',year:'numeric'})}</h3>${bs.length?`<div class="fee" style="margin-top:10px">${bs.map(b=>`<span>${h(Store.get('kids',b.kidId)?.name||'Child')} · ${h(userName(b.driverId))}</span><b>${money(b.price)}</b>`).join('')}<span class="tot">You pay your driver</span><b class="tot">${money(bs.reduce((s,b)=>s+(+b.price||0),0))}</b></div>
+    <p class="tiny muted" style="margin-top:8px">You pay the driver straight from your bank app${day?', on the '+fuNth(day)+' of every month':''}. Enivel takes nothing from you.</p>
+    ${due.length?`<button class="btn wide" style="margin-top:12px" onclick="fuPaySheet()">Pay your driver ${money(due.reduce((s,b)=>s+(+b.price||0),0))}</button>`:'<p class="pill live" style="margin-top:10px">Paid for this month</p><button class="btn sm ghost" style="margin:10px 0 0;display:block" onclick="fuDaySheet()">Change my pay day</button>'}`:'<p class="muted small" style="margin-top:8px">No active subscriptions.</p>'}</div>`;
+  return i<0?t:pageHead('Payments','What you pay your driver, and your history')+`<div class="grid g2">`+card+t.slice(i)}}
+function fuDaySheet(){const day=fuDay(me())||Math.min(28,new Date().getDate());modal(`<h3>Your pay day</h3><p class="small muted" style="margin:4px 0 0">The day of the month you pay your driver. We remind you on it.</p><div class="fu-day"><span class="small"><b>Pay day</b></span><select id="fu-day" onchange="fuSetDay(+this.value).then(()=>{if(document.querySelector('#fu-day'))closeModal()})">${Array.from({length:28},(_,i)=>`<option value="${i+1}"${i+1===day?' selected':''}>${fuNth(i+1)}</option>`).join('')}</select></div>`)}
+
+/* ---------- drivers ---------- */
+async function fuAnswer(id,ok){const c=fuTx().find(t=>t.id===id),u=me();if(!c||!u)return;const k=Store.get('kids',c.kidId)?.name||'your child';
+  try{await pushTx({type:ok?'direct_ok':'direct_no',amount:0,from:u.id,to:c.from,ref:c.id,bookingId:c.bookingId,month:c.month,note:(ok?'Received ':'Not received: ')+money(c.amount)+' for '+k});
+    await notify(c.from,ok?`${fuFirst(u.name)} received your ${money(c.amount)} for ${k}. Thank you.`:`${fuFirst(u.name)} says your ${money(c.amount)} for ${k} has not arrived. Please check your bank app and pay again if it did not go through.`,'pay','p-pay');
+    toast(ok?'Marked as received':'Marked as not received. The parent has been told.');await fuSync(u.id);render()}catch(e){toast('Not saved: '+(e.message||'check your connection'))}}
+function fuDriverCards(u){const m=monthKey(),today=new Date().getDate(),mine=Store.all('bookings').filter(b=>b.driverId===u.id),ids=new Map(mine.map(b=>[b.id,b.parentId]));let out='';
+  if(typeof poOf==='function'&&!poOf(u)&&mine.some(b=>['active','reserved'].includes(b.status)))out+=`<div class="fu-card hot" id="fu-nobank"><b>Add your bank account</b><p class="small" style="margin:4px 0 10px">Parents pay you straight into your account. They cannot pay you until it is added.</p><button class="btn sm" onclick="go('d-billing')">Add it now</button></div>`;
+  const wait=fuClaims(t=>t.to===u.id&&ids.get(t.bookingId)===t.from).filter(c=>['wait','no'].includes(fuState(c))).sort((a,b)=>b.ts-a.ts);
+  if(wait.length)out+=`<div class="fu-card hot" id="fu-claims"><b>Did this money arrive?</b><p class="tiny muted" style="margin:2px 0 4px">Check your bank app. No answer after 3 days counts as received.</p>${wait.map(c=>{const no=fuState(c)==='no';return `<div class="fu-row"><span class="small"><b>${money(c.amount)}</b> from ${h(userName(c.from))}<br><span class="tiny muted">${h(Store.get('kids',c.kidId)?.name||'Child')} · ${fuDate(c.ts)}${no?' · you said not received':''}</span></span><span style="display:flex;gap:6px">${no?`<button class="btn sm ghost" onclick="fuAnswer('${h(c.id)}',true)">It arrived</button>`:`<button class="btn sm" onclick="fuAnswer('${h(c.id)}',true)">Received</button><button class="btn sm ghost" onclick="fuAnswer('${h(c.id)}',false)">Not received</button>`}</span></div>`}).join('')}</div>`;
+  const open=mine.filter(b=>!b.once&&b.status==='active'&&!bookingPaidFor(b,m));
+  if(open.length)out+=`<div class="fu-card" id="fu-unpaid"><b>Not paid yet this month</b>${open.map(b=>{const d=+b.payDay||0;return `<div class="fu-row"><span class="small">${h(Store.get('kids',b.kidId)?.name||'Child')} · ${money(b.price)}</span><span class="pill ${d&&today>d?'bad':''} tiny">${d?(today>d?'late, was due the '+fuNth(d):'due the '+fuNth(d)):'no pay day yet'}</span></div>`}).join('')}</div>`;
+  const b=fuBill(u.id);if(b.owed>=FU_MIN)out+=`<div class="fu-card ${b.late?'bad':'hot'}" id="fu-bill"><div class="row between"><div><div class="eyebrow">Fuel Up</div><div style="font-weight:700;font-size:1.2rem">${money(b.owed)}</div><div class="tiny muted">${b.late?'Overdue. Your routes are hidden and trips are blocked until you pay.':'Pay by '+fuDate(b.dueBy)+' · '+b.daysLeft+' day'+(b.daysLeft===1?'':'s')+' left'}</div></div><button class="btn sm" onclick="fuSheet()">Pay</button></div></div>`;
+  return out}
+{const f=VIEWS['d-home'];VIEWS['d-home']=function(){const t=f.apply(this,arguments);if(!fuDriver())return t;const c=fuDriverCards(me());if(!c)return t;return t.includes('class="hdr')?t.replace(/(<div class="hdr[\s\S]*?<\/div>\s*<\/div>|<div class="hdr[^>]*>[\s\S]*?<\/div>)/,m=>m+c):c+t}}
+function fuLines(b){const n=b.seats.length,pr=pricing();return `<div class="fee"><span>${n} seat${n===1?'':'s'} paid to you · ${pr.feePct}% + ${money(pr.feeFixed)} each</span><b>${money(b.seatFees)}</b><span>Monthly fee${b.months.length>1?' · '+b.months.length+' months':''}</span><b>${money(b.monthly)}</b>${b.bonus?`<span>Verified driver bonus</span><b>−${money(b.bonus)}</b>`:''}${b.paid?`<span>Already paid</span><b>−${money(b.paid)}</b>`:''}<span class="tot">You owe Enivel</span><b class="tot">${money(b.owed)}</b></div>`}
+function fuSheet(blocked){const u=me(),b=fuBill(u.id);if(b.owed<FU_MIN)return toast('Nothing to pay. You are fuelled up.');
+  modal(`<div class="fu-pop"><div class="eyebrow">Fuel Up</div><div class="fu-big">${money(b.owed)}</div><p class="small muted">${b.late?(blocked?'Pay your Fuel Up to start this trip. ':'')+'Your free week is over. Your routes are hidden from new parents and trips are blocked until this is paid.':'Pay by <b>'+fuDate(b.dueBy)+'</b>. That is '+b.daysLeft+' day'+(b.daysLeft===1?'':'s')+' from now. You can keep driving until then.'}</p>${fuLines(b)}
+    <button class="btn wide" id="fu-pay" onclick="fuPay(this)">Pay ${money(b.owed)} now</button><button class="btn wide ghost" style="margin-top:8px" onclick="closeModal()">${b.late?'Close':'Later'}</button>
+    <p class="tiny muted" style="margin-top:10px">Parents pay you directly. This is Enivel's fee for the seats they paid you for. It is paid in one go, by card or Instant EFT through PayFast.</p></div>`)}
+/* the daily reminder, once a day on each phone, with confetti because he asked for it */
+function fuPop(){const u=me();if(!fuDriver()||document.querySelector('.overlay')||/^(landing|login|signup)/.test(S.route||''))return;const b=fuBill(u.id);if(b.owed<FU_MIN)return;
+  const k='enivel_fu_pop_'+u.id,day=localKey();if(ls.get(k)===day)return;ls.set(k,day);fuSheet();try{confetti()}catch(e){}}
+async function fuPay(b){const u=me(),bill=fuBill(u.id);if(bill.owed<FU_MIN)return closeModal();
+  if(!S.cloud){ /* offline preview and tests: no PayFast, the line is written straight away */
+    await pushTx({type:'fuel_paid',amount:bill.owed,from:u.id,to:'enivel',note:'Fuel Up paid'});closeModal();await fuSync(u.id);render();toast('Fuel Up paid. Thank you!');try{confetti()}catch(e){}return}
+  b.disabled=true;b.textContent='Starting…';
+  try{const{data,error}=await sb.rpc('pay_intent_fuel');if(error)throw new Error(error.message);if(!otpEndpoint())throw new Error('Card payments are not switched on yet. Try again later.');
+    b.textContent='Opening PayFast for '+money(+data.amount)+'…';await paysGoPayFast({id:data.id})}
+  catch(e){b.disabled=false;b.textContent='Pay '+money(bill.owed)+' now';toast(e.message||'Could not start the payment')}}
+/* back from PayFast as a driver */
+{const f=ppReturn;ppReturn=async function(){const mt=(location.hash||'').match(/^#(paid|paycancel)=(pi[0-9a-f]{32})$/);if(!mt||!S.cloud||!me()||me().role!=='driver'||S.admin)return f.apply(this,arguments);
+  try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}closeModal();
+  if(mt[1]==='paycancel'){try{await sb.rpc('pay_intent_mine',{p_id:mt[2],p_cancel:true})}catch(e){}go('d-home');toast('Payment cancelled. Nothing was charged.');return true}
+  go('d-home');toast('Checking your payment…');
+  for(let n=0;n<40;n++){let st='';try{st=(await sb.rpc('pay_intent_mine',{p_id:mt[2],p_cancel:false})).data?.status}catch(e){}
+    if(st==='paid'){await cloudPull(true);await fuSync(me().id);render();toast('Fuel Up paid. Thank you!');try{confetti()}catch(e){}return true}
+    if(st==='cancelled')break;await new Promise(r=>setTimeout(r,n<10?2000:5000))}
+  toast('We have not seen the payment yet. If you paid, it will show here in a few minutes.');return true}}
+/* wording on the driver's money page */
+{const f=VIEWS['d-billing'];if(f)VIEWS['d-billing']=function(){let t=f.apply(this,arguments);if(!fuDriver())return t;const b=fuBill(me().id);
+  t=t.split('Where should Enivel pay you?').join('Where should parents pay you?').split('Add your bank account so your monthly payout can be sent.').join('Add your bank account so parents can pay you straight into it.').split('>Payout account<').join('>Account parents pay into<');
+  const card=`<div class="card" id="fu-page" style="margin-bottom:14px"><div class="row between"><div><h3>Fuel Up</h3><p class="small muted" style="margin-top:4px">Parents pay you directly. You pay Enivel ${pricing().feePct}% + ${money(pricing().feeFixed)} for each seat they paid for, and ${money(pricing().driverFee)} a month.</p></div>${b.owed>=FU_MIN?`<button class="btn sm" onclick="fuSheet()">Pay ${money(b.owed)}</button>`:'<span class="pill live">Nothing to pay</span>'}</div>${b.seats.length?fuLines(b):''}</div>`;
+  const i=t.indexOf('<div class="card');return i<0?card+t:t.slice(0,i)+card+t.slice(i)}}
+
+/* ---------- admin ---------- */
+function fuAdminCard(){const on=fuOn(),ds=Store.all('users').filter(u=>u.role==='driver').map(u=>({u,b:fuBill(u.id)})).filter(x=>x.b.owed>=FU_MIN||x.b.paid>0).sort((a,b)=>b.b.owed-a.b.owed);
+  const got=fuR(fuTx().filter(t=>t.type==='fuel_paid').reduce((s,t)=>s+(+t.amount||0),0)),owed=fuR(ds.reduce((s,x)=>s+x.b.owed,0));
+  return `<div class="card" id="fu-admin" style="margin-bottom:14px"><div class="row between"><div><div class="eyebrow">How parents pay</div><b>${on?'Straight to the driver (Fuel Up)':'Through PayFast, then you pay drivers'}</b></div><button class="btn sm ghost" id="fu-switch" onclick="fuSwitch()">${on?'Switch back':'Switch to Fuel Up'}</button></div>
+    ${on?`<div class="fee" style="margin-top:10px"><span>Drivers owe Enivel</span><b>${money(owed)}</b><span>Fuel Up paid so far</span><b>${money(got)}</b></div>${ds.map(x=>`<div class="fu-row"><span class="small"><b>${h(x.u.name||'Driver')}</b><br><span class="tiny muted">${x.b.seats.length} paid seat${x.b.seats.length===1?'':'s'}${x.b.paid?' · paid '+money(x.b.paid):''}</span></span><span style="text-align:right"><b>${money(x.b.owed)}</b><br><span class="pill ${x.b.late?'bad':''} tiny">${x.b.owed<FU_MIN?'up to date':x.b.late?'on hold':'due '+fuDate(x.b.dueBy)}</span></span></div>`).join('')||'<p class="small muted" style="margin-top:8px">No driver owes anything yet.</p>'}`:''}</div>`}
+function fuSwitch(){const on=fuOn();modal(`<h3>${on?'Switch back to PayFast?':'Switch to Fuel Up?'}</h3><p class="small" style="margin:8px 0 14px">${on?'Parents pay through PayFast again and you pay drivers out. Fuel Up bills stop growing.':'Parents will pay drivers straight from their bank app and pay no Enivel fee. Drivers pay Enivel '+pricing().feePct+'% + '+money(pricing().feeFixed)+' a paid seat and '+money(pricing().driverFee)+' a month, with a free week, then a hold. This changes the deal for every driver, so tell them first.'}</p>
+  <button class="btn wide" id="fu-switch-go" onclick="fuSwitchGo(${on?0:1})">${on?'Yes, switch back':'Yes, switch to Fuel Up'}</button><button class="btn wide ghost" style="margin-top:8px" onclick="closeModal()">Cancel</button>`)}
+async function fuSwitchGo(on){try{await Store.put('settings','config',{...(Store.get('settings','config')||{id:'config'}),payMode:on?'direct':'payfast'});await auditLog('paymode',null,on?'Fuel Up on':'Fuel Up off');closeModal();render();toast(on?'Fuel Up is on':'Back to PayFast')}catch(e){toast('Not saved: '+(e.message||'check your connection'))}}
+{const f=VIEWS['a-money'];if(f)VIEWS['a-money']=function(){const t=f.apply(this,arguments);try{if(!S.admin)return t;const i=t.indexOf('<div class="kpi">');return i<0?t+fuAdminCard():t.slice(0,i)+fuAdminCard()+t.slice(i)}catch(e){console.warn('fuel admin',e);return t}}}
+
+/* ---------- every draw: tidy the fee wording, keep holds in step, show the daily reminder ---------- */
+let fuTick=0;
+{const f=render;render=function(){const o=f.apply(this,arguments);try{if(!fuOn())return o;
+    fuWords(document.getElementById('app'));
+    const u=me();if(u&&S.session){if(fuGate())return o;if(fuDriver()){fuSync(u.id);setTimeout(fuPop,900)}
+      else if(S.admin&&Date.now()-fuTick>60000){fuTick=Date.now();(async()=>{for(const d of Store.all('users').filter(x=>x.role==='driver'))await fuSync(d.id)})()}}}catch(e){console.warn('fuel',e)}return o}}
+/* wording that only fits the old way of paying. Only touched while Fuel Up is on */
+const FU_WORDS=[[/^5% \+ R10 fee for parents$/,'No fee for parents'],[/^You pay the driver's monthly price plus .*$/,"You pay the driver's monthly price straight to the driver. Enivel adds nothing for parents."],
+  [/^Includes the Enivel fee$/,'Paid straight to your driver'],[/, incl\. R0\.00 Enivel fee/,', paid straight to the driver'],
+  [/^Add your bank details so your payout for this month can be sent\.$/,'Add your bank details so parents can pay you.'],[/Enivel pays it out to you\./,'Check your bank, then tap Received.']];
+function fuWords(root){if(!root)return;root.querySelectorAll('.fee>span,.pp-sum>span').forEach(s=>{if(/^Enivel fee/.test(s.textContent)&&me()?.role!=='driver'){const v=s.nextElementSibling;if(v&&v.tagName==='B')v.remove();s.remove()}});
+  root.querySelectorAll('.ux3-fee').forEach(e=>{if(/Enivel fee/.test(e.textContent))e.textContent='a month, paid straight to the driver'});
+  root.querySelectorAll('.g2-price .big').forEach(e=>{const sp=e.querySelector('span');if(sp&&e.firstChild&&e.firstChild.nodeType===3&&!/^No /.test(e.firstChild.nodeValue))e.firstChild.nodeValue='No '});
+  const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;while((n=w.nextNode())){const t=n.nodeValue;if(t.length<12)continue;for(const [a,b] of FU_WORDS)if(a.test(t.trim())){n.nodeValue=t.replace(t.trim(),t.trim().replace(a,b));break}}}
+{const f=modal;modal=function(){const o=f.apply(this,arguments);try{if(fuOn()&&o)fuWords(o)}catch(e){console.warn('fuel words',e)}return o}}
+/* the agreement, shown only while Fuel Up is on. The version number is moved by the owner, not here */
+try{const sec=L=>fuOn()?`
+<h2 id="fuelup">Paying the driver directly, and Fuel Up</h2>
+<p><b>This section applies while direct payment is switched on in the Platform, and replaces anything in these documents that says Parents pay through the Platform or that Enivel pays Drivers out.</b></p>
+<p>F.1 The Parent pays the Driver’s price directly into the Driver’s bank account, by the Parent’s own bank transfer, on the day of the month the Parent has chosen in the Platform. Enivel does not receive, hold or pass on that money, and charges the Parent no fee on it.</p>
+<p>F.2 The Parent records each payment in the Platform. The Driver confirms it as received or not received. A payment the Driver has not answered within 3 days is treated as received. Enivel is not a party to the payment and cannot reverse or refund it. A dispute about whether money arrived is between the Parent and the Driver, and each should keep their bank’s proof of payment.</p>
+<p>F.3 A held seat is confirmed when the Parent records the first payment. A Parent who changes the pay day to a day that has already passed in that month, or while that month’s payment is already due, must pay that month at once.</p>
+<p><b>F.4 The Driver pays Enivel (“Fuel Up”):</b> the platform fee of ${L&&L.FEE||'5% plus R10'} on each seat price a Parent has paid the Driver, and the monthly platform fee of R100 for each month in which at least one seat was paid. The Verification Bonus is taken off the Driver’s first Fuel Up instead of being added to a payout.</p>
+<p><b>F.5 Fuel Up is payable in full, in one payment through the Platform, within 7 days of the first unpaid fee being added. If it is not paid by then, the Driver’s Routes are hidden from new Parents and the Driver cannot start trips in the Platform until it is paid.</b></p>
+<p>F.6 Fuel Up payments are made through Payfast. Enivel does not see or store card details.</p>`:'';
+  for(const id of ['driver','parent'])lg10Patch(id,[{end:sec}],'fuelup')}catch(e){console.warn('fuel terms',e)}
+/* everyone agrees to the new way once, at the moment it is switched on for them. Kept on their profile with the time */
+function fuGate(){const u=me();if(!fuOn()||!u||S.admin||S.viewAs||u.demo||S.demo||!['parent','driver'].includes(u.role)||u.fuelAgreedAt||document.querySelector('.overlay')||/^(landing|login|signup|legal|doc)/.test(S.route||''))return false;
+  const p=pricing(),drv=u.role==='driver';
+  modal(`<h3>${drv?'How you get paid has changed':'How you pay has changed'}</h3><ul class="small" style="margin:10px 0 12px 18px;padding:0;display:grid;gap:8px">${(drv?[
+    '<b>Parents now pay you directly</b>, into your own bank account. Enivel no longer holds the money or pays you out.',
+    'When money arrives, tap <b>Received</b>. If you do not answer in 3 days it counts as received.',
+    `<b>You pay Enivel in Fuel Up:</b> ${p.feePct}% + ${money(p.feeFixed)} for each seat a parent paid you for, and ${money(p.driverFee)} a month.`,
+    '<b>You get a free week to pay it, in one go.</b> After that your routes are hidden from new parents and trips are blocked until it is paid.',
+    'Your R100 verified bonus comes off your first Fuel Up.']:[
+    '<b>You now pay your driver directly</b>, from your own bank app. Enivel takes nothing from you.',
+    'You pick a pay day. After you pay, tap <b>I paid</b> so your driver can confirm it.',
+    'Enivel does not hold this money and cannot refund it. Keep your bank\'s proof of payment.',
+    'If you move your pay day to a day that has already passed this month, that month is due at once.']).map(x=>'<li>'+x+'</li>').join('')}</ul>
+    <p class="tiny muted">The full wording is in Settings, under Terms and policies, in the section “Paying the driver directly, and Fuel Up”.</p>
+    <button class="btn wide" id="fu-agree" onclick="Store.patch('users',me().id,{fuelAgreedAt:Date.now()}).then(()=>{closeModal();render()})">I agree</button>`);return true}
+/* help: how drivers get paid */
+try{if(Array.isArray(HC_FAQ)){const q=HC_FAQ.find(x=>x.q==='How do I get paid?');if(q){const a=q.a;Object.defineProperty(q,'a',{get:()=>fuOn()?'Parents pay you straight into your bank account, on the day of the month they picked. Add your account under Earnings & fees. When money arrives, tap Received on your Home screen. Enivel\'s fee is paid separately in Fuel Up.':a})}
+  HC_FAQ.push({r:'d',c:'money',q:'What is Fuel Up?',get a(){const p=pricing();return `Fuel Up is how you pay Enivel. Parents pay you directly. For each seat a parent paid you for, you owe Enivel ${p.feePct}% + R${p.feeFixed}, plus R${p.driverFee} a month. You get a free week to pay it, in one go, in the app. After the week your routes are hidden from new parents and trips are blocked until you pay.`}})}}catch(e){console.warn('fuel faq',e)}
+</script><style>
 /* 29 Dec, owner on the login screen: "looks ass". Same look as the welcome slides now: brand colour on top with the
    headline, the form on a white sheet. One way to say each thing, nothing floating over the form. */
 body.au-on header.top{display:none}
